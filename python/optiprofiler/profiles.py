@@ -707,8 +707,17 @@ def _benchmark(
     score_weight_fun : callable, optional
         The weight function to calculate the scores of the
         solvers in the performance and data profiles. It should be a callable
-        representing a nonnegative function in R^+. Default is a constant
-        function returning 1.
+        representing a nonnegative function in R^+. The score of a profile is
+        the integral of the profile times this function over the plotted
+        range of the x-axis, in the plotted coordinate (the logarithmic one
+        with ``semilogx``). The function is evaluated at many points at once
+        and must accept an array; a negative value is an error. A constant
+        weight is integrated exactly. Any other weight is integrated on each
+        interval where the profile is constant by a composite Simpson rule,
+        refined until its estimated relative error is below 1e-10, with at
+        most 4096 panels per interval (a jump of the weight inside an interval
+        then leaves an error of at most the jump times the length of a
+        panel). Default is a constant function returning 1.
     seed : int, optional
         The seed of the random number generator. Default is 0.
     semilogx : bool, optional
