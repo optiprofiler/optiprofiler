@@ -2319,7 +2319,8 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             if ~isempty(eval_report), eval_report.recordRendering('failed', struct('scope', 'summary_pdf_aggregate'), 'summary_pdf_not_owned'); end
         end
         try
-            if publish_aggregate
+            % Without a summary of any run there is nothing to merge: every summarize option can be off.
+            if publish_aggregate && ~isempty(summary_files)
                 % Each run owns its staging directory. Concurrent benchmark calls
                 % must not stage or delete temporary PDFs in the shared path_out.
                 path_staging = fullfile(path_stamp, '.summary_merge');
