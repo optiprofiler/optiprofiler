@@ -430,6 +430,77 @@ def process_results(results_plibs, profile_options):
     return (merit_histories_merged, merit_outs_merged, merit_inits_merged, merit_mins_merged, n_evals_merged, problem_names_merged, problem_dims_merged)
 
 
+# The weight function is integrated over each interval where a profile is
+# constant by the composite Simpson rule. The number of panels is doubled, from
+# _WEIGHT_PANELS up to _WEIGHT_MAX_PANELS, until the difference between two
+# successive results, divided by 15 (the usual estimate of the error of the
+# finer one), is below _WEIGHT_RTOL times the integral.
+_WEIGHT_PANELS = 16
+_WEIGHT_MAX_PANELS = 4096
+_WEIGHT_RTOL = 1e-10
+
+
+def _reject_negative_weights(nodes, values):
+    """Raise a ValueError if the weight function took a negative value."""
+    negative = values < 0
+    if np.any(negative):
+        where = float(np.asarray(nodes, dtype=float)[negative].flat[0])
+        raise ValueError(f'The option score_weight_fun must return nonnegative values, but it returned {float(values[negative].flat[0])!r} at {where!r}.')
+
+
+def _simpson(kernel, left, width, panels):
+    """Composite Simpson rule with `panels` panels on each interval [left, left + width]."""
+    fractions = np.linspace(0.0, 1.0, 2 * panels + 1)
+    nodes = left[:, np.newaxis] + width[:, np.newaxis] * fractions
+    values = np.broadcast_to(np.asarray(kernel(nodes.ravel()), dtype=float), (nodes.size,)).reshape(nodes.shape)
+    _reject_negative_weights(nodes, values)
+    simpson = np.ones(2 * panels + 1)
+    simpson[1:-1:2] = 4.0
+    simpson[2:-1:2] = 2.0
+    return width / (6.0 * panels) * (values @ simpson), values
+
+
+def _weight_integrals(kernel, left, width):
+    """Integrals of the weight function over the intervals [left, left + width].
+
+    Return None for a weight that takes one value at every node: the caller
+    then multiplies by that value, which is exact and is the arithmetic used
+    before weights were integrated. Any other weight is integrated by the
+    composite Simpson rule, refined until its estimated relative error is below
+    _WEIGHT_RTOL (see the constants above). A weight that is smooth on an
+    interval reaches this at once; the refinement stops at _WEIGHT_MAX_PANELS
+    panels, where a jump of the weight inside an interval leaves an error of at
+    most the jump times the length of a panel. Sampling the weight at the left
+    end only, as before, is exact for a constant weight alone: the error grows
+    with the length of the interval, and the last interval of a profile (from
+    the last solved problem to the end of the axis) is often the longest.
+    """
+    left = np.asarray(left, dtype=float)
+    width = np.asarray(width, dtype=float)
+    at_left = np.broadcast_to(np.asarray(kernel(left), dtype=float), left.shape)
+    _reject_negative_weights(left, at_left)
+    proper = np.isfinite(left) & np.isfinite(width) & (width > 0)
+    if not np.any(proper):
+        return None
+    panels = _WEIGHT_PANELS
+    result, values = _simpson(kernel, left[proper], width[proper], panels)
+    if np.all(values == values.flat[0]) and np.all(at_left == values.flat[0]):
+        return None
+    # Refine the intervals whose estimated error is still too large.
+    pending = np.flatnonzero(proper)
+    position = np.arange(pending.size)
+    while panels < _WEIGHT_MAX_PANELS and pending.size > 0:
+        panels *= 2
+        finer, _ = _simpson(kernel, left[pending], width[pending], panels)
+        unsettled = np.abs(finer - result[position]) / 15.0 > _WEIGHT_RTOL * np.abs(finer)
+        result[position] = finer
+        pending = pending[unsettled]
+        position = position[unsettled]
+    integrals = np.array(width * at_left, dtype=float)
+    integrals[proper] = result
+    return integrals
+
+
 def integrate(curve, profile_type, profile_options):
     """
     Compute the integral of the curve from different types of profiles.
@@ -474,15 +545,21 @@ def integrate(curve, profile_type, profile_options):
     integral = 0.0
 
     if profile_type in ('perf', 'data'):
-        # The curve is a right-continuous step function.
-        # Use rectangle rule (left endpoint): sum(dx * y[:-1] * kernel(x[:-1]))
+        # The curve is a right-continuous step function: on each interval it is
+        # constant, so its weighted integral there is that constant times the
+        # integral of the weight function over the interval.
         if len(x) < 2:
             return 0.0
         dx = np.diff(x)
         y_left = y[:-1]
         x_left = x[:-1]
         with np.errstate(invalid='ignore', divide='ignore', over='ignore'):
-            contribution = dx * y_left * kernel(x_left)
+            integrals = _weight_integrals(kernel, x_left, dx)
+            if integrals is None:
+                # A constant weight: the arithmetic of the unweighted integral.
+                contribution = dx * y_left * kernel(x_left)
+            else:
+                contribution = y_left * integrals
         integral = np.sum(contribution[np.isfinite(contribution)])
     elif profile_type == 'log_ratio':
         # We do not modify the integral of log_ratio even if a score_weight_fun is provided.
