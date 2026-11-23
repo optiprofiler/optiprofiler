@@ -490,7 +490,10 @@ function results_plib = truncate_problems(results_plib, problem_options)
         end
     end
     if isfield(problem_options, ProblemOptionKey.PROBLEM_NAMES.value)
-        % Only load the problems whose names are in the 'problem_names' field.
+        % Only load the problems whose names are in the 'problem_names' field. As for the options
+        % above, the record (and with it the report of the new experiment) describes the selection
+        % of the load.
+        results_plib.problem_names_options = reshape(cellstr(problem_options.(ProblemOptionKey.PROBLEM_NAMES.value)), 1, []);
         for i = 1:numel(results_plib.problem_names)
             if ~ismember(results_plib.problem_names{i}, problem_options.(ProblemOptionKey.PROBLEM_NAMES.value))
                 p_to_load(i) = false;
@@ -499,6 +502,11 @@ function results_plib = truncate_problems(results_plib, problem_options)
     end
     if isfield(problem_options, ProblemOptionKey.EXCLUDELIST.value)
         % Judge whether the problems in the loaded data are in the exclude list.
+        excluded = {};
+        if isfield(results_plib, 'excludelist') && ~isempty(results_plib.excludelist)
+            excluded = reshape(cellstr(results_plib.excludelist), 1, []);
+        end
+        results_plib.excludelist = unique([excluded, reshape(cellstr(problem_options.(ProblemOptionKey.EXCLUDELIST.value)), 1, [])], 'stable');
         for i = 1:numel(results_plib.problem_names)
             if ismember(results_plib.problem_names{i}, problem_options.(ProblemOptionKey.EXCLUDELIST.value))
                 p_to_load(i) = false;
