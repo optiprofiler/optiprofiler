@@ -1040,8 +1040,9 @@ def _benchmark(
         try:
             init_readme(path_readme_feature)
             if path_hist_plots is not None:
-                add_to_readme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder.')
-                add_to_readme(path_readme_feature, 'history_plots_summary.pdf', 'File, the summary PDF of combined history plots for all problems.')
+                # The summary PDFs are inside this folder, one per problem library; no file
+                # of that kind is written beside it.
+                add_to_readme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder. For each problem library, LIBRARY_history_plots_summary.pdf in this folder is the summary PDF of its combined history plots.')
             add_to_readme(path_readme_feature, 'test_log', 'Folder, containing log files and other useful experimental data.')
         except Exception as exc:
             if not profile_options[ProfileOption.SILENT]:
@@ -1301,6 +1302,8 @@ def _benchmark(
             # successfully. An interrupted solve/save must not become `latest`.
             marker_name = f'time_stamp_{time_stamp}.txt'
             (path_log / marker_name).write_text(time_stamp, encoding='utf-8')
+            add_to_readme(path_readme_log, 'data_for_loading.h5',
+                          'File, storing the data of the current experiment for future loading.')
             add_to_readme(path_readme_log, marker_name,
                           'File, recording the time stamp of the saved experiment.')
         except Exception as exc:
@@ -1657,17 +1660,19 @@ def _benchmark(
                 pdf_log_ratio_out_summary.close()
         
         if is_saving:
+            # A file exists when at least one tolerance had a profile to save. The last
+            # tolerance is the hardest one, so it is not the one to ask.
             try:
-                if is_hist_drawable:
-                    add_to_readme(path_readme_feature, 'perf_hist.pdf', 'File, the summary PDF of history-based performance profiles for all tolerances.')
-                    add_to_readme(path_readme_feature, 'data_hist.pdf', 'File, the summary PDF of history-based data profiles for all tolerances.')
-                    if n_solvers == 2 and fig_log_ratio_hist is not None:
-                        add_to_readme(path_readme_feature, 'log-ratio_hist.pdf', 'File, the summary PDF of history-based log-ratio profiles for all tolerances.')
-                if is_out_drawable:
-                    add_to_readme(path_readme_feature, 'perf_out.pdf', 'File, the summary PDF of output-based performance profiles for all tolerances.')
-                    add_to_readme(path_readme_feature, 'data_out.pdf', 'File, the summary PDF of output-based data profiles for all tolerances.')
-                    if n_solvers == 2 and fig_log_ratio_out is not None:
-                        add_to_readme(path_readme_feature, 'log-ratio_out.pdf', 'File, the summary PDF of output-based log-ratio profiles for all tolerances.')
+                for path, description in (
+                    (path_perf_hist_summary, 'File, the summary PDF of history-based performance profiles for all tolerances.'),
+                    (path_data_hist_summary, 'File, the summary PDF of history-based data profiles for all tolerances.'),
+                    (path_log_ratio_hist_summary, 'File, the summary PDF of history-based log-ratio profiles for all tolerances.'),
+                    (path_perf_out_summary, 'File, the summary PDF of output-based performance profiles for all tolerances.'),
+                    (path_data_out_summary, 'File, the summary PDF of output-based data profiles for all tolerances.'),
+                    (path_log_ratio_out_summary, 'File, the summary PDF of output-based log-ratio profiles for all tolerances.'),
+                ):
+                    if path.exists():
+                        add_to_readme(path_readme_feature, path.name, description)
             except Exception:
                 pass
         
@@ -1797,6 +1802,10 @@ def _benchmark(
             fig_summary.suptitle(_format_feature_title(feature_label, profile_context), fontsize='xx-large', verticalalignment='bottom')
             path_summary = path_stamp / f'summary_{stamp}.pdf'
             fig_summary.savefig(path_summary, bbox_inches='tight')
+        try:
+            add_to_readme(path_readme_feature, path_summary.name, f"File, the summary PDF of all the profiles for the feature '{feature_label}'.")
+        except Exception:
+            pass
 
         if not profile_options[ProfileOption.SILENT]:
             logger.info('The summary PDF of all the profiles is created.')
