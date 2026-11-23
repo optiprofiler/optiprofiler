@@ -1876,32 +1876,35 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
         summary_files = summary_files(idx);
         % Keep only the latest 10 summary PDF files.
         summary_files = summary_files(1:min(10, numel(summary_files)));
-        try
-            % Each run owns its staging directory. Concurrent benchmark calls
-            % must not stage or delete temporary PDFs in the shared path_out.
-            path_staging = fullfile(path_stamp, '.summary_merge');
-            mkdir(path_staging);
-            cleanup_summary = onCleanup(@() cleanupSummaryStaging(path_staging));
-            for i_file = 1:numel(summary_files)
-                copyfile(fullfile(summary_files(i_file).folder, summary_files(i_file).name), ...
-                    fullfile(path_staging, sprintf('%03d.pdf', i_file)));
-            end
-            mergePdfs(path_staging, 'summary.pdf', path_staging);
-            % A same-filesystem atomic replacement preserves the old aggregate
-            % if merging/replacement fails and prevents readers seeing a gap.
-            atomicReplaceFile(fullfile(path_staging, 'summary.pdf'), fullfile(path_out, 'summary.pdf'));
-        catch ME
-            % Missing output is actionable even in silent mode. Preserve full
-            % backend diagnostics and provide a visible current-run fallback.
-            printOptiProfilerMessage('WARNING', sprintf('Could not merge the summary PDFs: %s', ME.message));
-            if isfile(fullfile(path_staging, 'summary.pdf'))
-                printOptiProfilerMessage('WARNING', sprintf('Completed unpublished summary retained at: %s', fullfile(path_staging, 'summary.pdf')));
-            end
-            writeGraphicsIndex(path_stamp, ['PDF aggregation failed; individual plots are available below. ', ME.message]);
-            fid = fopen(fullfile(path_log, 'pdf_merge_failure.txt'), 'w');
-            if fid >= 0
-                fprintf(fid, '%s\n', getReport(ME, 'extended', 'hyperlinks', 'off'));
-                fclose(fid);
+        % Without a summary of any run there is nothing to merge: every summarize option can be off.
+        if ~isempty(summary_files)
+            try
+                % Each run owns its staging directory. Concurrent benchmark calls
+                % must not stage or delete temporary PDFs in the shared path_out.
+                path_staging = fullfile(path_stamp, '.summary_merge');
+                mkdir(path_staging);
+                cleanup_summary = onCleanup(@() cleanupSummaryStaging(path_staging));
+                for i_file = 1:numel(summary_files)
+                    copyfile(fullfile(summary_files(i_file).folder, summary_files(i_file).name), ...
+                        fullfile(path_staging, sprintf('%03d.pdf', i_file)));
+                end
+                mergePdfs(path_staging, 'summary.pdf', path_staging);
+                % A same-filesystem atomic replacement preserves the old aggregate
+                % if merging/replacement fails and prevents readers seeing a gap.
+                atomicReplaceFile(fullfile(path_staging, 'summary.pdf'), fullfile(path_out, 'summary.pdf'));
+            catch ME
+                % Missing output is actionable even in silent mode. Preserve full
+                % backend diagnostics and provide a visible current-run fallback.
+                printOptiProfilerMessage('WARNING', sprintf('Could not merge the summary PDFs: %s', ME.message));
+                if isfile(fullfile(path_staging, 'summary.pdf'))
+                    printOptiProfilerMessage('WARNING', sprintf('Completed unpublished summary retained at: %s', fullfile(path_staging, 'summary.pdf')));
+                end
+                writeGraphicsIndex(path_stamp, ['PDF aggregation failed; individual plots are available below. ', ME.message]);
+                fid = fopen(fullfile(path_log, 'pdf_merge_failure.txt'), 'w');
+                if fid >= 0
+                    fprintf(fid, '%s\n', getReport(ME, 'extended', 'hyperlinks', 'off'));
+                    fclose(fid);
+                end
             end
         end
         clear cleanup_summary;
