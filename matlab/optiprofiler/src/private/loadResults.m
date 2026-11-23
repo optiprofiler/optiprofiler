@@ -77,6 +77,18 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
         error("MATLAB:loadResults:NoResultsPlibsDataMatFile", "Failed to load the variable 'results_plibs' from the 'data_for_loading.mat' file in the directory '%s'.", path_data);
     end
 
+    % The history plot of a problem is drawn from its padded length, ceil(max_eval_factor * dimension),
+    % with the factor of the saved run. An archive written before the factor was recorded gives it
+    % through the length of its histories, which are padded for the largest problem of the library:
+    % exactly if the factor is an integer, and too large by less than 1 / n otherwise. Take it before
+    % any problem is filtered out.
+    for i_plib = 1:numel(results_plibs)
+        if ~isfield(results_plibs{i_plib}, 'max_eval_factor')
+            largest = max([double(results_plibs{i_plib}.problem_dims(:)); 0]);
+            results_plibs{i_plib}.max_eval_factor = size(results_plibs{i_plib}.fun_histories, 4) / max(largest, 1);
+        end
+    end
+
     % Process the 'solvers_to_load' field.
     n_solvers_loaded = size(results_plibs{1}.fun_histories, 2);
     if isfield(profile_options, ProfileOptionKey.SOLVERS_TO_LOAD.value)
