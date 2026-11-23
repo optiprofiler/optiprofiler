@@ -1784,7 +1784,7 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
     % Compute the `solver_scores`.
     profile_scores = computeScores(curves, profile_options);
     score_fun = profile_options.(ProfileOptionKey.SCORE_FUN.value);
-    solver_scores = score_fun(profile_scores);
+    solver_scores = solverScoreVector(score_fun(profile_scores), size(profile_scores, 1));
     if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
         save(fullfile(path_log, 'profile_scores.mat'), 'profile_scores');
         try
@@ -2063,6 +2063,27 @@ function cleanupSummaryStaging(folder)
     if isfolder(folder) && ~isfile(fullfile(folder, 'summary.pdf'))
         rmdir(folder, 's');
     end
+end
+
+function solver_scores = solverScoreVector(solver_scores, n_solvers)
+    % One real score per solver, checked before any score is reported, printed or saved. A row or a
+    % column is kept as returned; another array whose n_solvers values lie along one dimension
+    % becomes a column.
+    if ~(isnumeric(solver_scores) && isreal(solver_scores))
+        kind = class(solver_scores);
+        if isnumeric(solver_scores), kind = ['complex ', kind]; end
+        error("MATLAB:benchmark:score_funOutputNotReal", ...
+            "The option `score_fun` must return real numeric scores, one per solver; it returned a value of class %s.", kind);
+    end
+    if numel(solver_scores) ~= n_solvers || nnz(size(solver_scores) ~= 1) > 1
+        error("MATLAB:benchmark:score_funOutputWrongSize", ...
+            "The option `score_fun` must return one score per solver, i.e. a vector of length %d; it returned size %s.", ...
+            n_solvers, strjoin(arrayfun(@num2str, size(solver_scores), 'UniformOutput', false), 'x'));
+    end
+    if ~isvector(solver_scores)
+        solver_scores = solver_scores(:);
+    end
+    solver_scores = full(solver_scores);
 end
 
 function integral = integrate(curve, profile_type, profile_options)
