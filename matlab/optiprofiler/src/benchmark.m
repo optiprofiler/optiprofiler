@@ -1112,7 +1112,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                     options_refined = optiprofiler_internal.refinedFeatureOptions( ...
                         feature, primary_plan, problem_options, profile_options, feature_context, exist('problem', 'var'));
                     save(fullfile(path_log, 'options_refined.mat'), 'options_refined');
-                    addToReadme(path_readme_log, 'options_refined.mat', 'Versioned native effective settings; use loadBenchmarkOptions for trusted fresh replay.');
+                    addToReadme(path_readme_log, 'options_refined.mat', 'File, versioned native effective settings; use loadBenchmarkOptions for trusted fresh replay.');
                 end
                 % A replot cannot reconstruct unretained old feature/experiment
                 % settings. options_user above records this load invocation;
@@ -1138,8 +1138,8 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         try
             initReadme(path_readme_feature);
             if ~isempty(path_hist_plots)
-                addToReadme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder.');
-                addToReadme(path_readme_feature, 'history_plots_summary.pdf', 'File, the summary PDF of combined history plots for all problems.');
+                % The summary PDFs are inside this folder, one per problem library; no file of that kind is written beside it.
+                addToReadme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder. For each problem library, LIBRARY_history_plots_summary.pdf in this folder is the summary PDF of its combined history plots.');
             end
             addToReadme(path_readme_feature, 'test_log', 'Folder, containing log files and other useful experimental data.');
         catch ME
