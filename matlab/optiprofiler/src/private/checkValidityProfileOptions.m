@@ -278,8 +278,10 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
         if ~isfield(profile_options, ProfileOptionKey.LOAD.value) || isempty(profile_options.(ProfileOptionKey.LOAD.value))
             error("MATLAB:checkValidityProfileOptions:solvers_to_loadNoLoad", "The option `solvers_to_load` can only be used when the option `load` is set.");
         end
-        profile_options.(ProfileOptionKey.SOLVERS_TO_LOAD.value) = unique(profile_options.(ProfileOptionKey.SOLVERS_TO_LOAD.value));
-        if ~isintegervector(profile_options.(ProfileOptionKey.SOLVERS_TO_LOAD.value)) || any(profile_options.(ProfileOptionKey.SOLVERS_TO_LOAD.value) < 1) || numel(profile_options.(ProfileOptionKey.SOLVERS_TO_LOAD.value)) < 2
+        % The solvers are loaded in the order given, as in Python. Sorting the indices (`unique`) would give
+        % the scores, the curves and `solver_names` to other solvers than the caller asked for.
+        solvers_to_load = profile_options.(ProfileOptionKey.SOLVERS_TO_LOAD.value);
+        if ~isintegervector(solvers_to_load) || any(solvers_to_load < 1) || numel(solvers_to_load) < 2 || numel(unique(solvers_to_load)) ~= numel(solvers_to_load)
             error("MATLAB:checkValidityProfileOptions:solvers_to_loadNotValid", "The option `solvers_to_load` should be a vector of different integers greater than or equal to 1. At least two indices should be provided.");
         end
         if isfield(profile_options, ProfileOptionKey.SOLVER_NAMES.value)
