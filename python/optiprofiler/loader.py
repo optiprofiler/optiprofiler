@@ -225,14 +225,19 @@ def truncate_problems(results_plib: Dict[str, Any], problem_options: Dict[str, A
             if mcon > problem_options[ProblemOption.MAXCON.value]:
                 p_to_load[i] = False
     
-    # Filter problems based on problem names
+    # Filter problems based on problem names. As for the options above, the record
+    # (and with it the report of the new experiment) describes the selection of the load.
     if ProblemOption.PROBLEM_NAMES.value in problem_options:
+        results_plib['problem_names_options'] = list(problem_options[ProblemOption.PROBLEM_NAMES.value])
         for i, name in enumerate(results_plib['problem_names']):
             if name not in problem_options[ProblemOption.PROBLEM_NAMES.value]:
                 p_to_load[i] = False
     
     # Filter problems based on exclude list
     if ProblemOption.EXCLUDELIST.value in problem_options:
+        excluded = list(results_plib.get('excludelist', []))
+        results_plib['excludelist'] = excluded + [
+            name for name in problem_options[ProblemOption.EXCLUDELIST.value] if name not in excluded]
         for i, name in enumerate(results_plib['problem_names']):
             if name in problem_options[ProblemOption.EXCLUDELIST.value]:
                 p_to_load[i] = False
