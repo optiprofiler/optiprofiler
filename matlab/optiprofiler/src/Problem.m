@@ -661,6 +661,12 @@ classdef Problem < handle
                 warning(ME.identifier, '%s', shortenMessageForLog(ME.message));
                 f = NaN;
             end
+
+            % A value that is not a real number (for example the square root of a negative number)
+            % is not an objective value: it is recorded as NaN, like an evaluation that failed.
+            if ~isreal(f)
+                f = NaN;
+            end
         end
 
         function g = grad(obj, x)
