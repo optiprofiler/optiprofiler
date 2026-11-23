@@ -270,7 +270,8 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - solvers_to_load: the indices of the solvers to load when the `load`
 %         option is provided. It can be a vector of different integers selected
 %         from 1 to the total number of solvers of the loading experiment. At
-%         least two indices should be provided. Default is all the solvers.
+%         least two indices should be provided. The solvers are loaded in the
+%         order given. Default is all the solvers.
 %       - summarize_data_profiles: whether to add all the data profiles to the
 %         summary PDF. Default is true.
 %       - summarize_log_ratio_profiles: whether to add all the log-ratio

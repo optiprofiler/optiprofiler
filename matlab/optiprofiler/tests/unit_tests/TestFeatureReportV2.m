@@ -178,17 +178,18 @@ classdef TestFeatureReportV2 < matlab.unittest.TestCase
             primary = retained(strcmp({retained.role}, 'primary'));
             testCase.verifyEqual(primary.feature_pipeline, pipeline);
             testCase.verifyEqual(primary.retained_problem_indices, 2);
-            % Existing MATLAB validation sorts unique solver indices. Check a
-            % genuine subset and align retained metadata with that public rule.
-            testCase.verifyEqual(primary.retained_solver_indices(:)', [2 3]);
+            % The solvers are loaded in the order of solvers_to_load, as in
+            % Python. Check a genuine subset given in decreasing order: the
+            % retained metadata and the runs keep that order.
+            testCase.verifyEqual(primary.retained_solver_indices(:)', [3 2]);
             record = reloaded.problems(strcmp({reloaded.problems.role}, 'primary'));
             testCase.verifyEqual(record.name, 'WIDE');
             runs = record.runs;
             if ~iscell(runs), runs = num2cell(runs); end
             kinds = cellfun(@(x) x.execution.kind, runs, 'UniformOutput', false);
             kinds = kinds(:);
-            testCase.verifyEqual(kinds(1:3), {'actual'; 'actual'; 'actual'});
-            testCase.verifyEqual(kinds(4:6), {'actual'; 'repeated'; 'repeated'});
+            testCase.verifyEqual(kinds(1:3), {'actual'; 'repeated'; 'repeated'});
+            testCase.verifyEqual(kinds(4:6), {'actual'; 'actual'; 'actual'});
             for j = 1:numel(runs)
                 if strcmp(runs{j}.execution.kind, 'actual')
                     testCase.verifyEqual(sort(fieldnames(runs{j}.runtime)), ...
