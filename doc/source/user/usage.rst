@@ -180,7 +180,9 @@ There are two different ways to use an existing experiment:
 * ``benchmark`` with ``load`` reanalyses saved numerical histories without
   executing solvers or loading the original provider problems. Current filters
   describe this selection; they are not a recovered original experiment plan.
-  MATLAB keeps its existing sorted-unique ``solvers_to_load`` selection rule.
+  The solvers are loaded in the order of ``solvers_to_load``, as in Python:
+  the scores, the curves and ``solver_names`` follow that order, and a repeated
+  index is an error. (Up to 2.0.2, MATLAB sorted the indices.)
 * ``loadBenchmarkOptions`` imports trusted native settings for a **new**
   benchmark. The caller supplies its solvers and output destination explicitly:
 
