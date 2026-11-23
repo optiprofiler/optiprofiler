@@ -63,7 +63,11 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
     warning_state = warning;
     warning_cleanup = onCleanup(@() warning(warning_state));
     warning('off');
-    printOptiProfilerMessage('INFO', sprintf("Loading data from the directory '%s'...", path_data));
+    % Progress information follows `silent`, as in a benchmark run; warnings do not.
+    silent = isfield(profile_options, ProfileOptionKey.SILENT.value) && profile_options.(ProfileOptionKey.SILENT.value);
+    if ~silent
+        printOptiProfilerMessage('INFO', sprintf("Loading data from the directory '%s'...", path_data));
+    end
     load(fullfile(path_data, 'data_for_loading.mat'), 'results_plibs');
     clear warning_cleanup;
     if ~exist('results_plibs', 'var')
@@ -169,14 +173,16 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
     problem_options = backfill_problem_options(problem_options, results_plibs);
 
     % Print the information about the loaded experiment.
-    printOptiProfilerMessage('INFO', 'Loaded experiment successfully.');
-    fprintf('\n');
-    printOptiProfilerMessage('INFO', 'Information about the loaded experiment:');
-    printOptiProfilerMessage('INFO', sprintf('- Time stamp: %s', time_stamp));
-    printOptiProfilerMessage('INFO', sprintf('- Path: %s', path_experiment));
-    printOptiProfilerMessage('INFO', sprintf('- Solvers: %s', strjoin(results_plibs{1}.solver_names, ', ')));
-    printOptiProfilerMessage('INFO', sprintf('- Feature stamp: %s', results_plibs{1}.feature_stamp));
-    printOptiProfilerMessage('INFO', sprintf('- Number of selected problems: %d', problem_nums));
+    if ~silent
+        printOptiProfilerMessage('INFO', 'Loaded experiment successfully.');
+        fprintf('\n');
+        printOptiProfilerMessage('INFO', 'Information about the loaded experiment:');
+        printOptiProfilerMessage('INFO', sprintf('- Time stamp: %s', time_stamp));
+        printOptiProfilerMessage('INFO', sprintf('- Path: %s', path_experiment));
+        printOptiProfilerMessage('INFO', sprintf('- Solvers: %s', strjoin(results_plibs{1}.solver_names, ', ')));
+        printOptiProfilerMessage('INFO', sprintf('- Feature stamp: %s', results_plibs{1}.feature_stamp));
+        printOptiProfilerMessage('INFO', sprintf('- Number of selected problems: %d', problem_nums));
+    end
 end
 
 function problem_options = backfill_problem_options(problem_options, results_plibs)

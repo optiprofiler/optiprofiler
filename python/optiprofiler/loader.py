@@ -593,15 +593,17 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
     problem_options = _backfill_problem_options_from_loaded(problem_options, results_plibs)
 
     # Print the information about the loaded experiment.
-    print_log_message('INFO', 'Loaded experiment successfully.')
-    print()
-    print_log_message('INFO', 'Information about the loaded experiment:')
-    print_log_message('INFO', f'- Time stamp: {time_stamp}')
-    print_log_message('INFO', f'- Path: {path_experiment}')
-    print_log_message('INFO', f'- Solvers: {", ".join(results_plibs[0]["solver_names"])}')
-    if 'feature_stamp' in results_plibs[0]:
-        print_log_message('INFO', f'- Feature stamp: {results_plibs[0]["feature_stamp"]}')
-    print_log_message('INFO', f'- Number of selected problems: {problem_nums}')
+    if not profile_options.get(ProfileOption.SILENT.value, False):
+        print_log_message('INFO', 'Loaded experiment successfully.')
+        print()
+        print_log_message('INFO', 'Information about the loaded experiment:')
+        print_log_message('INFO', f'- Time stamp: {time_stamp}')
+        print_log_message('INFO', f'- Path: {path_experiment}')
+        print_log_message('INFO', f'- Solvers: {", ".join(results_plibs[0]["solver_names"])}')
+        if 'feature_stamp' in results_plibs[0]:
+            print_log_message('INFO', f'- Feature stamp: {results_plibs[0]["feature_stamp"]}')
+        print_log_message('INFO', f'- Number of selected problems: {problem_nums}')
+    
     
     return results_plibs, profile_options
 
