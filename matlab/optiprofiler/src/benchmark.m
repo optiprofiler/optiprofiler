@@ -141,6 +141,8 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         If varphi(x_0) is Inf for a problem/run, the convergence test is
 %         degenerate; by convention, all solvers are declared to pass that
 %         problem/run. These cases are listed in test_log/report.txt.
+%         In output-based profiles, an output obtained without any
+%         evaluation counts as one evaluation.
 %       - n_jobs: the number of parallel jobs to run the test. Default is a
 %         conservative number of workers, chosen as about half of the
 %         available workers (at least 2 when more than one worker is
@@ -1349,7 +1351,9 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
                         work_hist(i_problem, i_solver, i_run) = find(merit_histories_merged(i_problem, i_solver, i_run, :) <= threshold, 1, 'first');
                     end
                     if merit_outs_merged(i_problem, i_solver, i_run) <= threshold
-                        work_out(i_problem, i_solver, i_run) = n_evals_merged(i_problem, i_solver, i_run);
+                        % An output reached without any evaluation is charged one unit of work: with zero,
+                        % the performance ratios would divide by zero.
+                        work_out(i_problem, i_solver, i_run) = max(n_evals_merged(i_problem, i_solver, i_run), 1);
                     end
                 end
             end
