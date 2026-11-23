@@ -27,12 +27,12 @@ To do this, run:
 
 This will benchmark the two solvers under the default test setting, which means ``'plain'`` feature (see :ref:`Feature <matfeature>`) and unconstrained problems from the default problem library whose dimension is smaller or equal to 2. It will also return the scores of the two solvers based on the profiles.
 
-There will be a new folder named ``out`` in the current working directory, which contains a subfolder named ``plain_<timestamp>`` with all the detailed results.
+There will be a new folder named ``out`` in the current working directory, which contains a subfolder with all the detailed results. The subfolder is named after the solvers, the problem selection, the feature and the time of the experiment, here ``solver1_solver2_u_1_2_plain_<timestamp>``.
 
 .. figure:: images/mat_subfolder_structure.png
    :width: 80%
    :align: center
-   :alt: Structure of the plain_<timestamp> subfolder
+   :alt: Structure of the subfolder of the experiment
 
    Figure 1: Screenshot of the subfolder containing detailed results of the benchmarking run.
 
@@ -91,7 +91,7 @@ You can also add options to the benchmark function. For example, if you want to 
     options.feature_name = 'noisy';
     scores = benchmark({@solver1, @solver2, @solver3}, options)
 
-This will create the corresponding folders ``out/noisy_<timestamp>`` and files as in :ref:`Example 1 <example1>`. More details on the options can be found in the :ref:`benchmark <matbenchmark>` function documentation.
+This will create the corresponding subfolder of ``out``, whose name now ends with the stamp of the feature and the time (``..._noisy_0.001_mixed_gaussian_<timestamp>``), and files as in :ref:`Example 1 <example1>`. More details on the options can be found in the :ref:`benchmark <matbenchmark>` function documentation.
 
 For the deterministic noisy variant from Moré and Wild's benchmarking model,
 set ``options.noise_mode = 'deterministic'``. If ``options.n_runs`` is not
@@ -127,7 +127,7 @@ OptiProfiler provides a practically useful option named **load**. This option al
     options.maxdim = 9;
     scores = benchmark(options)
 
-This will directly draw the profiles for the **solver1** and **solver3** with the ``'noisy'`` feature and all the unconstrained problems with dimension between 7 and 9 selected from the previous run. The results will also be saved under the current directory with a new subfolder named ``noisy_<timestamp>`` with the new timestamp.
+This will directly draw the profiles for the **solver1** and **solver3** with the ``'noisy'`` feature and all the unconstrained problems with dimension between 7 and 9 selected from the previous run. The results will also be saved under the current directory, in a new subfolder named in the same way with the new timestamp.
 
 A load runs no solver, so it cannot be combined with ``problem``, which runs the solvers on one problem; the combination is rejected with ``MATLAB:benchmark:ProblemWithLoad`` before any solver runs or any experiment output is created.
 
