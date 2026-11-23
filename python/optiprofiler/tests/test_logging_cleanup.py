@@ -1,6 +1,10 @@
 """Exceptions after output setup must release the benchmark-owned logger."""
 
 import logging
+import os
+import subprocess
+import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -76,3 +80,46 @@ def test_public_benchmark_preserves_caller_script(tmp_path):
     assert len(copies) == 1
     assert copies[0].read_bytes() == Path(__file__).read_bytes()
     assert not list(tmp_path.glob('caller-script/*/test_log/profiles.py'))
+
+
+def test_parallel_run_returns_while_workers_still_write_log_records(tmp_path):
+    """Leaving the pool must not kill a worker that holds the write lock of the log queue.
+
+    The benchmark then never returned: no later record, the stop sentinel of the
+    listener included, could be delivered.
+    """
+    script = tmp_path / 'chatty_benchmark.py'
+    script.write_text(textwrap.dedent("""
+        import logging
+        import sys
+
+        from optiprofiler import benchmark
+
+
+        def quiet(fun, x0):
+            fun(x0)
+            return x0
+
+
+        def chatty(fun, x0):
+            fun(x0)
+            # A long record keeps the worker writing after its result is back.
+            logging.getLogger('chatty').warning('x' * 2_000_000)
+            return x0
+
+
+        if __name__ == '__main__':
+            benchmark([quiet, chatty], plibs=['custom'], ptype='u', mindim=1, maxdim=5, n_jobs=2,
+                      max_tol_order=1, draw_hist_plots='none', savepath=sys.argv[1])
+            print('RETURNED', flush=True)
+    """))
+    package_root = str(Path(profiles.__file__).resolve().parents[1])
+    env = dict(os.environ, MPLBACKEND='Agg')
+    env['PYTHONPATH'] = os.pathsep.join(filter(None, [package_root, env.get('PYTHONPATH')]))
+    printed = tmp_path / 'printed.txt'
+    with printed.open('w') as stream:
+        # A run that hangs is stopped by the timeout, which fails the test.
+        completed = subprocess.run([sys.executable, str(script), str(tmp_path / 'out')], stdout=stream,
+                                   stderr=subprocess.STDOUT, env=env, cwd=str(tmp_path), timeout=180)
+    assert completed.returncode == 0
+    assert printed.read_text().rstrip().endswith('RETURNED')
