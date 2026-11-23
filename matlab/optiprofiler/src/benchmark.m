@@ -396,8 +396,10 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - unrelaxable_nonlinear_constraints: whether the nonlinear constraints
 %         are unrelaxable or not in the 'unrelaxable_constraints' feature.
 %         Default is false.
-%       - mesh_size: the size of the mesh in the 'quantized' feature. Default
-%         is 1e-3.
+%       - mesh_size: the size of the mesh in the 'quantized' feature. Each
+%         coordinate of a point is moved to the nearest multiple of the mesh
+%         size; a coordinate half way between two of them goes to the one
+%         farther from zero, as in Python. Default is 1e-3.
 %       - mesh_type: the type of the mesh in the 'quantized' feature. It should
 %         be either 'absolute' or 'relative'. Default is 'absolute'.
 %       - ground_truth: whether the featured problem is the ground truth or not
