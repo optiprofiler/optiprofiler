@@ -38,6 +38,21 @@ def _scipy_version_less_than(major, minor):
     return (scipy_major, scipy_minor) < (major, minor)
 
 
+def _snap_to_mesh(x, mesh_size):
+    """The nearest point of the mesh of the quantized feature.
+
+    A point half way between two mesh points goes to the one farther from zero,
+    as MATLAB's round does. np.round would send it to the even multiple, and
+    the same experiment then differed between the two languages.
+    """
+    scaled = x / mesh_size
+    whole = np.trunc(scaled)
+    with np.errstate(invalid='ignore'):
+        # An infinite coordinate has no fractional part to compare.
+        away = (np.abs(scaled - whole) >= 0.5) * np.sign(scaled)
+    return mesh_size * (whole + away)
+
+
 class Feature:
     r"""
     Mapping from an optimization problem to a new one with specified features.
@@ -863,7 +878,7 @@ class Feature:
             mesh_size = self._options[FeatureOption.MESH_SIZE]
             if self._options[FeatureOption.MESH_TYPE] == 'relative':
                 mesh_size *= np.maximum(1, np.abs(x))
-            x = mesh_size * np.round(x / mesh_size)
+            x = _snap_to_mesh(x, mesh_size)
             return problem.fun(x)
         else:
             return f
@@ -939,7 +954,7 @@ class Feature:
             mesh_size = self._options[FeatureOption.MESH_SIZE]
             if self._options[FeatureOption.MESH_TYPE] == 'relative':
                 mesh_size *= np.maximum(1, np.abs(x))
-            x = mesh_size * np.round(x / mesh_size)
+            x = _snap_to_mesh(x, mesh_size)
             return problem.cub(x)
         else:
             return cub
@@ -1014,7 +1029,7 @@ class Feature:
             mesh_size = self._options[FeatureOption.MESH_SIZE]
             if self._options[FeatureOption.MESH_TYPE] == 'relative':
                 mesh_size *= np.maximum(1, np.abs(x))
-            x = mesh_size * np.round(x / mesh_size)
+            x = _snap_to_mesh(x, mesh_size)
             return problem.ceq(x)
         else:
             return ceq
