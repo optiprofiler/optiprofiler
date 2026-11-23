@@ -783,7 +783,9 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
     %%%%%%%%%%%%%%%%%%%%%%%%% Create the directory to store the results. %%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-    if profile_options.(ProfileOptionKey.SCORE_ONLY.value)
+    if profile_options.(ProfileOptionKey.SCORE_ONLY.value) || ...
+            strcmpi(profile_options.(ProfileOptionKey.DRAW_HIST_PLOTS.value), 'none')
+        % No history plot is drawn: no folder for them is created or listed in the README.
         path_hist_plots = '';
     else
         path_hist_plots = fullfile(path_stamp, 'history_plots');
@@ -846,8 +848,8 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
         try
             initReadme(path_readme_feature);
             if ~isempty(path_hist_plots)
-                addToReadme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder.');
-                addToReadme(path_readme_feature, 'history_plots_summary.pdf', 'File, the summary PDF of combined history plots for all problems.');
+                % The summary PDFs are inside this folder, one per problem library; no file of that kind is written beside it.
+                addToReadme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder. For each problem library, LIBRARY_history_plots_summary.pdf in this folder is the summary PDF of its combined history plots.');
             end
             addToReadme(path_readme_feature, 'test_log', 'Folder, containing log files and other useful experimental data.');
         catch ME
@@ -942,7 +944,8 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
             printSolverLogAliases(solver_names, profile_options_problem.solver_log_names);
         end
         result = solveOneProblem(solvers, problem, feature, problem.name, length(problem.name), profile_options_problem, true, path_hist_plots);
-        if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
+        % fullfile('', '*') would name the files of the current folder.
+        if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value) && ~isempty(path_hist_plots)
             % We move the history plots to the feature directory.
             try
                 movefile(fullfile(path_hist_plots, '*'), path_stamp);
@@ -1852,7 +1855,7 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 
         try
             if isfile(fullfile(path_stamp, [summary_name, '.pdf']))
-                addToReadme(path_readme_feature, summary_name, sprintf('File, the summary PDF of all the profiles for the feature ''%s''.', feature_label));
+                addToReadme(path_readme_feature, [summary_name, '.pdf'], sprintf('File, the summary PDF of all the profiles for the feature ''%s''.', feature_label));
             end
         catch
         end
