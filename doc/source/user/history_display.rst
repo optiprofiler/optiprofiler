@@ -38,3 +38,28 @@ logarithmic shift and to draw the band within each interface. Therefore,
 unequal-run ``meanstd`` bands, and sometimes their displayed shifts, are
 not expected to match exactly between Python and MATLAB. This compatibility
 choice does not change either interface's saved values or profile scores.
+
+History plots of long histories
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A history plot keeps about 1000 interior points of each curve. The rule is
+keyed on the *padded* length of the history of the problem,
+``ceil(max_eval_factor * n)`` for a problem of ``n`` variables, not on the
+number of evaluations that a solver actually made. Up to a padded length of
+1002 the plot shows every evaluation. Above it, the evaluations between the
+first and the last one are grouped into 1000 blocks and one value per block is
+shown (the minimum, the mean or the maximum, as set by ``hist_aggregation``);
+the first and the last evaluation are always kept. With the default
+``max_eval_factor`` of 500, the history plot of every problem with three or
+more variables is therefore reduced in this way, however short the histories
+are.
+
+The padded length is that of the problem itself in every drawing mode: when the
+plot is drawn while the problem is solved (``draw_hist_plots`` set to
+``'parallel'``), after all problems are solved (``'sequential'``), and by a
+load, although the saved array of a library is padded to the budget of its
+largest problem. A load uses the ``max_eval_factor`` of the saved run, which
+the saved data record. For data saved before version 1.3.7 it is the length of
+the saved histories divided by the largest dimension of the library, which is
+the factor itself when the factor is an integer. A ``max_eval_factor`` given to
+a load is not applied.
