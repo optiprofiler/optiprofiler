@@ -244,7 +244,17 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         without drawing the profiles and saving the data. Default is false.
 %       - score_weight_fun: the weight function to calculate the scores of the
 %         solvers in the performance and data profiles. It should be a function
-%         handle representing a nonnegative function in R^+. Default is 1.
+%         handle representing a nonnegative function in R^+. The score of a
+%         profile is the integral of the profile times this function over the
+%         plotted range of the x-axis, in the plotted coordinate (the
+%         logarithmic one with `semilogx`). The function is evaluated at many
+%         points at once and must accept an array; a negative value is an
+%         error. A constant weight is integrated exactly. Any other weight is
+%         integrated on each interval where the profile is constant by a
+%         composite Simpson rule, refined until its estimated relative error
+%         is below 1e-10, with at most 4096 panels per interval (a jump of the
+%         weight inside an interval then leaves an error of at most the jump
+%         times the length of a panel). Default is 1.
 %       - seed: the seed of the random number generator. Default is 0.
 %       - semilogx: whether to use the semilogx scale during plotting profiles
 %         (performance profiles and data profiles). For data profiles, the
