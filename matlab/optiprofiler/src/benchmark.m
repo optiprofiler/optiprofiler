@@ -1541,6 +1541,13 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 fun_inits = results_plib.fun_inits(i_problem, :);
                 maxcv_inits = results_plib.maxcv_inits(i_problem, :);
                 n_eval = sliceDim(results_plib.n_evals, 1, i_problem);
+                % The histories of a library share one array, padded to the budget of its largest problem.
+                % The display aggregation is keyed on the padded length of the problem itself, as when the
+                % plot is drawn while the problem is solved: otherwise the same data gives a coarser figure
+                % here and on load. The factor is that of the run that produced the histories (see loadResults).
+                own_length = min(size(fun_history, 3), max([ceil(results_plib.max_eval_factor * problem_dim), max(n_eval(:)), 1]));
+                fun_history = fun_history(:, :, 1:own_length);
+                maxcv_history = maxcv_history(:, :, 1:own_length);
                 if isempty(eval_report)
                     exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, profile_options, path_hist_plots_plib);
                 else
