@@ -1832,7 +1832,7 @@ def _benchmark(
 
     # Compute solver_scores using score_fun.
     score_fun = profile_options[ProfileOption.SCORE_FUN]
-    solver_scores = score_fun(profile_scores)
+    solver_scores = _solver_score_vector(score_fun(profile_scores), n_solvers)
 
     # Append the solver scores to the experiment report file. Mirrors
     # MATLAB ``benchmark.m`` lines 1602-1612 so that the on-disk
@@ -1943,6 +1943,25 @@ def _solve_in_pool(n_jobs, log_queue, log_handlers, args):
             if worker not in known:
                 worker.join(max(0.0, deadline - time.monotonic()))
     return results
+
+
+def _solver_score_vector(value, n_solvers):
+    """Check that a ``score_fun`` result holds exactly one real score per solver."""
+    try:
+        scores = np.asarray(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f'Option {ProfileOption.SCORE_FUN} must return one score per solver, '
+                         f'i.e. a vector of length {n_solvers}.') from exc
+    if scores.dtype.kind not in 'iuf':
+        raise TypeError(f'Option {ProfileOption.SCORE_FUN} must return real numeric scores, '
+                        f'one per solver; it returned values of type {scores.dtype}.')
+    if scores.shape == (n_solvers,):
+        return value
+    if scores.size == n_solvers and sum(length != 1 for length in scores.shape) == 1:
+        # A column or row vector, such as the result of keepdims=True.
+        return scores.reshape(n_solvers)
+    raise ValueError(f'Option {ProfileOption.SCORE_FUN} must return one score per solver, '
+                     f'i.e. a vector of length {n_solvers}; it returned shape {scores.shape}.')
 
 
 def _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, log_handlers=()):
