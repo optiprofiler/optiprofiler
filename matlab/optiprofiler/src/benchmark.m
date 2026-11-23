@@ -170,7 +170,17 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         without drawing the profiles and saving the data. Default is false.
 %       - score_weight_fun: the weight function to calculate the scores of the
 %         solvers in the performance and data profiles. It should be a function
-%         handle representing a nonnegative function in R^+. Default is 1.
+%         handle representing a nonnegative function in R^+. The score of a
+%         profile is the integral of the profile times this function over the
+%         plotted range of the x-axis, in the plotted coordinate (the
+%         logarithmic one with `semilogx`). The function is evaluated at many
+%         points at once and must accept an array; a negative value is an
+%         error. A constant weight is integrated exactly. Any other weight is
+%         integrated on each interval where the profile is constant by a
+%         composite Simpson rule, refined until its estimated relative error
+%         is below 1e-10, with at most 4096 panels per interval (a jump of the
+%         weight inside an interval then leaves an error of at most the jump
+%         times the length of a panel). Default is 1.
 %       - seed: the seed of the random number generator. Default is 0.
 %       - semilogx: whether to use the semilogx scale during plotting profiles
 %         (performance profiles and data profiles). Default is true.
@@ -1933,8 +1943,15 @@ function integral = integrate(curve, profile_type, profile_options)
     integral = 0;
     switch profile_type
         case {'perf', 'data'}
-            % The curve is a right-continuous step function.
-            contribution = diff(curve(1, :)) .* curve(2, 1:end-1) .* kernel(curve(1, 1:end-1));
+            % The curve is a right-continuous step function: on each interval it is constant, so its
+            % weighted integral there is that constant times the integral of the weight function.
+            integrals = weightIntegrals(kernel, curve(1, 1:end-1), diff(curve(1, :)));
+            if isempty(integrals)
+                % A constant weight: the arithmetic of the unweighted integral.
+                contribution = diff(curve(1, :)) .* curve(2, 1:end-1) .* kernel(curve(1, 1:end-1));
+            else
+                contribution = curve(2, 1:end-1) .* integrals;
+            end
             integral = integral + sum(contribution(isfinite(contribution)));
         case 'log_ratio'
             % We do not modify the integral of log_ratio even a score_weight_fun is provided.
@@ -1983,5 +2000,74 @@ function profile_scores = computeScores(curves, profile_options)
         max_scores = max(profile_scores, [], 1);
         max_scores(max_scores == 0) = 1;
         profile_scores = profile_scores ./ max_scores;
+    end
+end
+
+function integrals = weightIntegrals(kernel, left, width)
+    % Integrals of the weight function over the intervals [left, left + width].
+    %
+    % The result is empty for a weight that takes one value at every node: the caller then multiplies
+    % by that value, which is exact and is the arithmetic used before weights were integrated. Any
+    % other weight is integrated by the composite Simpson rule. The number of panels is doubled, from
+    % 16 up to 4096, until the difference between two successive results, divided by 15 (the usual
+    % estimate of the error of the finer one), is below 1e-10 times the integral. A weight that is
+    % smooth on an interval reaches this at once; at 4096 panels a jump of the weight inside an
+    % interval leaves an error of at most the jump times the length of a panel. Sampling the weight at
+    % the left end only, as before, is exact for a constant weight alone: the error grows with the
+    % length of the interval, and the last interval of a profile (from the last solved problem to the
+    % end of the axis) is often the longest.
+    n_panels = 16;
+    max_panels = 4096;
+    relative_tolerance = 1e-10;
+    integrals = [];
+    at_left = kernel(left);
+    if isscalar(at_left)
+        at_left = repmat(at_left, size(left));
+    end
+    rejectNegativeWeights(left, at_left);
+    proper = isfinite(left) & isfinite(width) & (width > 0);
+    if ~any(proper)
+        return;
+    end
+    [result, values] = simpson(kernel, left(proper), width(proper), n_panels);
+    if all(values(:) == values(1)) && all(at_left == values(1))
+        return;
+    end
+    % Refine the intervals whose estimated error is still too large.
+    pending = find(proper);
+    position = 1:numel(pending);
+    while n_panels < max_panels && ~isempty(pending)
+        n_panels = 2 * n_panels;
+        finer = simpson(kernel, left(pending), width(pending), n_panels);
+        unsettled = abs(finer - result(position)) / 15 > relative_tolerance * abs(finer);
+        result(position) = finer;
+        pending = pending(unsettled);
+        position = position(unsettled);
+    end
+    integrals = width .* at_left;
+    integrals(proper) = result;
+end
+
+function [result, values] = simpson(kernel, left, width, n_panels)
+    % Composite Simpson rule with n_panels panels on each interval [left, left + width] (row vectors).
+    fractions = linspace(0, 1, 2 * n_panels + 1);
+    nodes = left' + width' * fractions;
+    values = kernel(nodes);
+    if isscalar(values)
+        values = repmat(values, size(nodes));
+    end
+    rejectNegativeWeights(nodes, values);
+    weights = ones(2 * n_panels + 1, 1);
+    weights(2:2:end-1) = 4;
+    weights(3:2:end-1) = 2;
+    result = width ./ (6 * n_panels) .* (values * weights)';
+end
+
+function rejectNegativeWeights(nodes, values)
+    % The weight function has to be nonnegative.
+    negative = find(values < 0, 1);
+    if ~isempty(negative)
+        error("MATLAB:benchmark:score_weight_funNegative", ...
+            "The option `score_weight_fun` must return nonnegative values, but it returned %g at %g.", values(negative), nodes(negative));
     end
 end
