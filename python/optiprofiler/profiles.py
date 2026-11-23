@@ -14,6 +14,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from functools import wraps
 from inspect import signature
+import multiprocessing
 from multiprocessing import Pool
 from multiprocessing.reduction import ForkingPickler
 from pathlib import Path
@@ -978,6 +979,7 @@ def _benchmark(
     # Initialize log_queue and listener to None for the case when score_only=True.
     log_queue = None
     listener = None
+    log_handlers = ()
     if not profile_options[ProfileOption.SCORE_ONLY]:
         try:
             # Save the user-provided options.
@@ -1008,6 +1010,8 @@ def _benchmark(
         log_queue, listener = setup_main_process_logging(log_file=log_file, level=logging.INFO)
         logging_resources['log_queue'] = log_queue
         logging_resources['listener'] = listener
+        # The handlers through which the listener thread writes the records.
+        log_handlers = tuple(listener.handlers)
 
         add_to_readme(path_readme_log, 'log.txt', 'File, the log file of the current experiment, recording printed information from the screen.')
 
@@ -1201,7 +1205,7 @@ def _benchmark(
             is_plot_parallel = profile_options[ProfileOption.DRAW_HIST_PLOTS] == 'parallel'
 
             # Solve all the problems from the current problem library with the specified options and get the computation results.
-            results_plib = _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue)
+            results_plib = _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue, log_handlers=log_handlers)
 
             # If there are no problems selected or solved, skip the rest of the code, and continue to the next library.
             if results_plib is None:
@@ -1226,7 +1230,7 @@ def _benchmark(
                 if not profile_options[ProfileOption.SILENT]:
                     logger.info('')
                     logger.info(f'Start testing problems from the problem library "{plib}" with "plain" feature.')
-                results_plib_plain = _solve_all_problems(solvers, plib, feature_plain, problem_options, profile_options, False, None, log_queue=log_queue)
+                results_plib_plain = _solve_all_problems(solvers, plib, feature_plain, problem_options, profile_options, False, None, log_queue=log_queue, log_handlers=log_handlers)
                 if not results_plib_plain or len(results_plib_plain['problem_names']) == 0:
                     if not profile_options[ProfileOption.SILENT]:
                         logger.warning(f'No plain baseline was obtained from "{plib}"; keeping the featured results without a plain reference.')
@@ -1880,7 +1884,45 @@ def benchmark(
         _close_logging_resources(logging_resources)
 
 
-def _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None):
+# Seconds given to the workers of a pool to exit by themselves before they are terminated.
+_WORKER_EXIT_TIMEOUT = 30.0
+
+
+def _solve_in_pool(n_jobs, log_queue, log_handlers, args):
+    """Solve the problems in a pool of workers and let the workers exit by themselves.
+
+    Leaving a pool terminates its workers at once. A worker that is still writing
+    its last log records is then killed while it holds the write lock of the log
+    queue: no later record can be delivered, the stop sentinel of the listener
+    included, and the benchmark never returns. So the workers are given the time
+    to finish and to flush their records.
+
+    A worker can also be unable to exit. A fork copies the locks of the parent as
+    they are, and the lock of a stream that the logging thread is writing to at
+    that moment stays locked in the worker, which flushes the standard streams
+    when it exits. The handlers that write the records are therefore held while
+    the workers are forked, and the wait for the workers is bounded: a worker
+    that only waits to exit has delivered its records and can be terminated.
+    """
+    known = set(multiprocessing.active_children())
+    for handler in log_handlers:
+        handler.acquire()
+    try:
+        pool = Pool(n_jobs, initializer=setup_worker_logging, initargs=(log_queue,))
+    finally:
+        for handler in reversed(log_handlers):
+            handler.release()
+    with pool:
+        results = pool.starmap(_solve_one_problem_wrapper, args)
+        pool.close()
+        deadline = time.monotonic() + _WORKER_EXIT_TIMEOUT
+        for worker in multiprocessing.active_children():
+            if worker not in known:
+                worker.join(max(0.0, deadline - time.monotonic()))
+    return results
+
+
+def _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, log_handlers=()):
     """
     Solve all problems in plib satisfying problem_options using solvers in the solvers and stores the computing results.
     """
@@ -1983,9 +2025,7 @@ def _solve_all_problems(solvers, plib, feature, problem_options, profile_options
         results = map(lambda arg: _solve_one_problem_wrapper(*arg), args)
     else:
         logger.info('Entering the parallel section.')
-        with Pool(profile_options[ProfileOption.N_JOBS], initializer=setup_worker_logging,
-        initargs=(log_queue,)) as p:
-            results = p.starmap(_solve_one_problem_wrapper, args)
+        results = _solve_in_pool(profile_options[ProfileOption.N_JOBS], log_queue, log_handlers, args)
         logger.info('Leaving the parallel section.')
 
     # Delete result that is None in results
