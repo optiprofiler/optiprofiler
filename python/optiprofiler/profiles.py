@@ -1423,8 +1423,9 @@ def _benchmark(
         try:
             init_readme(path_readme_feature)
             if path_hist_plots is not None:
-                add_to_readme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder.')
-                add_to_readme(path_readme_feature, 'history_plots_summary.pdf', 'File, the summary PDF of combined history plots for all problems.')
+                # The summary PDFs are inside this folder, one per problem library; no file
+                # of that kind is written beside it.
+                add_to_readme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder. For each problem library, LIBRARY_history_plots_summary.pdf in this folder is the summary PDF of its combined history plots.')
             add_to_readme(path_readme_feature, 'test_log', 'Folder, containing log files and other useful experimental data.')
         except Exception as exc:
             if not profile_options[ProfileOption.SILENT]:
@@ -1781,6 +1782,8 @@ def _benchmark(
             # successfully. An interrupted solve/save must not become `latest`.
             marker_name = f'time_stamp_{time_stamp}.txt'
             (path_log / marker_name).write_text(time_stamp, encoding='utf-8')
+            add_to_readme(path_readme_log, 'data_for_loading.h5',
+                          'File, storing the data of the current experiment for future loading.')
             add_to_readme(path_readme_log, marker_name,
                           'File, recording the time stamp of the saved experiment.')
             if report is not None:
