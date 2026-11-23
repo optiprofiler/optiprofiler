@@ -212,6 +212,9 @@ function results = solveAllProblems(solvers, plib, feature, problem_options, pro
     results.problem_names_options = problem_options.(ProblemOptionKey.PROBLEM_NAMES.value);
     results.excludelist = problem_options.(ProblemOptionKey.EXCLUDELIST.value);
     results.feature_stamp = profile_options.(ProfileOptionKey.FEATURE_STAMP.value);
+    % The budget factor of the run. A load draws the history plot of a problem from its padded length,
+    % ceil(max_eval_factor * dimension), and cannot take it from its own call.
+    results.max_eval_factor = double(profile_options.(ProfileOptionKey.MAX_EVAL_FACTOR.value));
     results.fun_histories = fun_histories;
     results.maxcv_histories = maxcv_histories;
     results.fun_outs = fun_outs;
