@@ -459,6 +459,8 @@ def _benchmark(
         with an undefined initial value is not declared passing. Otherwise,
         if varphi(x_0) is inf, the existing degenerate-test convention accepts
         valid evaluations. Both cases are listed in ``test_log/report.txt``.
+        In output-based profiles, an output obtained without any evaluation
+        counts as one evaluation.
     n_jobs : int, optional
         The number of parallel jobs to run the test. Default is a
         conservative number of workers, chosen as about half of the
@@ -1566,7 +1568,9 @@ def _benchmark(
                         if np.any(passing):
                             work_hist[i_problem, i_solver, i_run] = np.flatnonzero(passing)[0] + 1
                         if valid_outs[i_problem, i_solver, i_run] and merit_outs_merged[i_problem, i_solver, i_run] <= threshold:
-                            work_out[i_problem, i_solver, i_run] = n_evals_merged[i_problem, i_solver, i_run]
+                            # An output reached without any evaluation is charged one unit of
+                            # work: with zero, the performance ratios would divide by zero.
+                            work_out[i_problem, i_solver, i_run] = max(n_evals_merged[i_problem, i_solver, i_run], 1)
                         
             for i_problem in range(n_problems):
                 for i_run in range(n_runs):

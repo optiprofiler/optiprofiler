@@ -148,6 +148,8 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         values are not declared passing. Otherwise, if varphi(x_0) is Inf,
 %         the existing degenerate-test convention accepts valid evaluations.
 %         Both cases are listed in test_log/report.txt.
+%         In output-based profiles, an output obtained without any
+%         evaluation counts as one evaluation.
 %       - n_jobs: the number of parallel jobs to run the test. Default is a
 %         conservative number of workers, chosen as about half of the
 %         available workers (at least 2 when more than one worker is
@@ -1379,7 +1381,9 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
                         work_hist(i_problem, i_solver, i_run) = find(passing, 1, 'first');
                     end
                     if valid_outs(i_problem, i_solver, i_run) && merit_outs_merged(i_problem, i_solver, i_run) <= threshold
-                        work_out(i_problem, i_solver, i_run) = n_evals_merged(i_problem, i_solver, i_run);
+                        % An output reached without any evaluation is charged one unit of work: with zero,
+                        % the performance ratios would divide by zero.
+                        work_out(i_problem, i_solver, i_run) = max(n_evals_merged(i_problem, i_solver, i_run), 1);
                     end
                 end
             end
