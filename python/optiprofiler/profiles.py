@@ -1789,6 +1789,13 @@ def _benchmark(
                 fun_init = results_plib['fun_inits'][i_problem]
                 maxcv_init = results_plib['maxcv_inits'][i_problem]
                 n_eval = results_plib['n_evals'][i_problem]
+                # The histories of a library share one array, padded to the budget of its
+                # largest problem. The display aggregation is keyed on the padded length of
+                # the problem itself, as when the plot is drawn while the problem is solved:
+                # otherwise the same data gives a coarser figure here and on load.
+                own_length = _own_history_length(fun_history.shape[-1], problem_dim, n_eval, results_plib['max_eval_factor'])
+                fun_history = fun_history[..., :own_length]
+                maxcv_history = maxcv_history[..., :own_length]
 
                 # Draw the history plot for this problem.
                 history_capture = {} if report is not None else None
@@ -2759,6 +2766,9 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
     results['problem_names_options'] = problem_options[ProblemOption.PROBLEM_NAMES]
     results['excludelist'] = problem_options[ProblemOption.EXCLUDELIST]
     results['feature_stamp'] = profile_options[ProfileOption.FEATURE_STAMP]
+    # The budget factor of the run. A load draws the history plot of a problem from its
+    # padded length, ceil(max_eval_factor * dimension), and cannot take it from its own call.
+    results['max_eval_factor'] = float(max_eval_factor)
     # Ordered stage provenance of the feature (JSON text, callables described,
     # never executed). Archives written before compositions existed lack it.
     results['feature_pipeline'] = feature_pipeline_text(
@@ -3338,6 +3348,19 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                 logger.info(f'Error message: {shorten_log_message(exc)}')
     
     return result
+
+
+def _own_history_length(length, problem_dim, n_eval, max_eval_factor):
+    """The padded history length of one problem inside the array of its library.
+
+    It is ``ceil(max_eval_factor * dimension)``, the length of the history when the
+    problem is solved, with the factor of the run that produced the histories (a
+    load reads it from the archive), and never less than the evaluations recorded
+    nor more than the array.
+    """
+    budget = int(np.ceil(float(max_eval_factor) * problem_dim))
+    recorded = int(np.max(n_eval)) if np.size(n_eval) else 0
+    return int(min(length, max(budget, recorded, 1)))
 
 
 def _draw_problem_history_plot(problem_name, problem_type, problem_dim, solver_names, solvers_success,

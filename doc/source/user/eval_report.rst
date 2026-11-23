@@ -278,7 +278,15 @@ Padded display aggregation
 Both renderers keep at most about 1000 interior points of a history plot. The
 rule is keyed on the *padded* history length ``ceil(max_eval_factor *
 dimension)``, recorded as ``padded_length`` on every history panel, not on the
-number of evaluations a solver actually used. Above 1002 the interior
+number of evaluations a solver actually used. The length is that of the problem
+itself in every drawing mode, also when the plot is drawn after all problems are
+solved or by a load, although the saved array of a library is padded to the
+budget of its largest problem. A load uses the ``max_eval_factor`` of the saved
+run, which the archive records; for an archive that does not record it (one
+written by 2.0.2 or earlier) it is the length of the saved histories divided by
+the largest dimension of the library, which is the factor itself when the factor
+is an integer. A ``max_eval_factor`` given to a load is not applied (the load
+says so). Above 1002 the interior
 evaluations are grouped into blocks and one representative per block is kept
 (``aggregation`` is ``min``, ``mean`` or ``max``, as configured by
 ``hist_aggregation``); the first and the last actual evaluation are always

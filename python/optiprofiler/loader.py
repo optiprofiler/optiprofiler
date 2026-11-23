@@ -347,6 +347,21 @@ def recompute_merits(results_plib: Dict[str, Any], merit_fun: Callable) -> Dict[
     return results_plib
 
 
+def _inferred_max_eval_factor(results_plib: Dict[str, Any]) -> float:
+    """
+    The max_eval_factor of an archive that does not record it.
+
+    The histories of a library are padded to ceil(max_eval_factor * n) for its
+    largest problem, so their length divided by that dimension is the factor:
+    exactly if the factor is an integer, and too large by less than 1 / n otherwise.
+    """
+    length = np.shape(results_plib['fun_histories'])[-1]
+    dims = np.asarray(results_plib['problem_dims'], dtype=float).ravel()
+    if dims.size == 0 or not np.max(dims) > 0:
+        return float(length)
+    return float(length) / float(np.max(dims))
+
+
 def load_results_from_h5(file_path: str) -> List[Dict[str, Any]]:
     """
     Load results from an HDF5 file.
@@ -574,6 +589,16 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
     
     if not results_plibs:
         raise ValueError(f"Failed to load any problem libraries from the 'data_for_loading.h5' file in the directory '{path_data}'.")
+
+    # The history plot of a problem is drawn from its padded length,
+    # ceil(max_eval_factor * dimension), with the factor of the saved run. An archive
+    # written before the factor was recorded gives it through the length of its
+    # histories; take it before any problem is filtered out.
+    for results_plib in results_plibs:
+        if 'max_eval_factor' not in results_plib:
+            results_plib['max_eval_factor'] = _inferred_max_eval_factor(results_plib)
+        else:
+            results_plib['max_eval_factor'] = float(results_plib['max_eval_factor'])
     
     # Process the 'solvers_to_load' field
     n_solvers_loaded = results_plibs[0]['fun_histories'].shape[1]
