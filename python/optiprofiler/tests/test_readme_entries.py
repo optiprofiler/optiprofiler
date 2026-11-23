@@ -1,0 +1,67 @@
+"""The README files list the files and folders that exist beside them."""
+import numpy as np
+import pytest
+
+from optiprofiler import benchmark
+
+
+def stay(fun, x0):
+    fun(x0)
+    return x0
+
+
+def halve(fun, x0):
+    fun(x0)
+    point = np.asarray(x0, dtype=float) / 2
+    fun(point)
+    return point
+
+
+@pytest.fixture
+def library(tmp_path):
+    path = tmp_path / 'readme_library'
+    path.mkdir()
+    (path / 'readme_library_tools.py').write_text(
+        'from optiprofiler import Problem\n'
+        'def readme_library_select(options): return ["P", "Q"]\n'
+        'def readme_library_load(name):\n'
+        '    return Problem(lambda x: float(x@x), [2., 1.] if name == "P" else [1., 3., 2.], name=name)\n')
+    return path
+
+
+def listed(readme):
+    """The names in the first column of a README table; a name that fills its column continues below."""
+    rows = readme.read_text().splitlines()
+    header = next(index for index, row in enumerate(rows) if row.startswith('File/Folder Name'))
+    type_column, description_column = rows[header].index('Type'), rows[header].index('Description')
+    names = []
+    for row in rows[header + 2:]:
+        name, kind = row[:type_column].strip(), row[type_column:description_column].strip()
+        if kind in ('File', 'Folder'):
+            names.append(name)
+        elif name and not kind and names:
+            names[-1] += name
+    return names
+
+
+def existing(folder):
+    return sorted(path.name for path in folder.iterdir() if path.name != 'README.txt')
+
+
+@pytest.mark.parametrize('draw_hist_plots', ['none', 'sequential'])
+def test_readme_files_list_what_exists(tmp_path, monkeypatch, library, draw_hist_plots):
+    options = dict(n_jobs=1, max_tol_order=1, draw_hist_plots=draw_hist_plots, silent=True,
+                   plot_options={'rc': {'text.usetex': False}})
+    benchmark([stay, halve], plibs=['readme_library'], custom_problem_libs_path=library, max_eval_factor=2,
+              savepath=str(tmp_path), **options)
+    experiment = next((tmp_path / 'out').iterdir())
+    monkeypatch.chdir(tmp_path)
+    benchmark(None, load='latest', benchmark_id='out', savepath=str(tmp_path / 'loaded'), **options)
+    loaded = next((tmp_path / 'loaded' / 'out').iterdir())
+    for folder in (experiment, experiment / 'test_log', loaded, loaded / 'test_log'):
+        assert sorted(listed(folder / 'README.txt')) == existing(folder)
+    # The archive that a load reads is named, and so is the place of the history summaries.
+    assert 'data_for_loading.h5' in listed(experiment / 'test_log' / 'README.txt')
+    if draw_hist_plots == 'sequential':
+        assert (experiment / 'history_plots' / 'readme_library_history_plots_summary.pdf').is_file()
+        assert 'LIBRARY_history_plots_summary.pdf in this folder' in ' '.join((experiment / 'README.txt').read_text().split())
