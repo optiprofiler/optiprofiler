@@ -1125,7 +1125,15 @@ class _StageRuntime:
         mesh_size = self._options[FeatureOption.MESH_SIZE]
         if self._options[FeatureOption.MESH_TYPE] == 'relative':
             mesh_size *= np.maximum(1, np.abs(x))
-        return mesh_size * np.round(x / mesh_size)
+        # A point half way between two mesh points goes to the one farther from zero, as
+        # MATLAB's round does. np.round would send it to the even multiple, and the same
+        # experiment then differed between the two languages.
+        scaled = x / mesh_size
+        whole = np.trunc(scaled)
+        with np.errstate(invalid='ignore'):
+            # An infinite coordinate has no fractional part to compare.
+            away = (np.abs(scaled - whole) >= 0.5) * np.sign(scaled)
+        return mesh_size * (whole + away)
 
     def _compute_noise(self, x, seed, n_eval, base_values, noise_size=None):
         if self._options[FeatureOption.NOISE_MODE] == 'deterministic':

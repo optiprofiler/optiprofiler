@@ -409,8 +409,10 @@ def _benchmark(
         are unrelaxable or not in the 'unrelaxable_constraints' feature.
         Default is False.
     mesh_size : float, optional
-        The size of the mesh in the 'quantized' feature. Default
-        is 1e-3.
+        The size of the mesh in the 'quantized' feature. Each coordinate of
+        a point is moved to the nearest multiple of the mesh size; a
+        coordinate half way between two of them goes to the one farther
+        from zero, as in MATLAB. Default is 1e-3.
     mesh_type : str, optional
         The type of the mesh in the 'quantized' feature. It should
         be either 'absolute' or 'relative'. Default is 'absolute'.
