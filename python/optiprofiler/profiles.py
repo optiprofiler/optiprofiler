@@ -2035,28 +2035,32 @@ def _solve_all_problems(solvers, plib, feature, problem_options, profile_options
             ForkingPickler.dumps(sample_arg)
         except Exception:
             sequential_mode = True
-            logger.info(
-                'Falling back to sequential mode because worker processes cannot '
-                'serialize the benchmark arguments (e.g., lambda functions in '
-                'solvers, feature modifiers, or profile options). Use top-level '
-                'functions (def ...) instead of lambdas to enable parallel execution.'
-            )
+            if not profile_options[ProfileOption.SILENT]:
+                logger.info(
+                    'Falling back to sequential mode because worker processes cannot '
+                    'serialize the benchmark arguments (e.g., lambda functions in '
+                    'solvers, feature modifiers, or profile options). Use top-level '
+                    'functions (def ...) instead of lambdas to enable parallel execution.'
+                )
 
     # Solve all problems.
     args = [(solvers, feature, problem_name, len_problem_names, profile_options_log, is_plot, path_hist_plots, plib, custom_problem_libs_path) for problem_name in problem_names]
     if sequential_mode:
         results = map(lambda arg: _solve_one_problem_wrapper(*arg), args)
     else:
-        logger.info('Entering the parallel section.')
+        if not profile_options[ProfileOption.SILENT]:
+            logger.info('Entering the parallel section.')
         results = _solve_in_pool(profile_options[ProfileOption.N_JOBS], log_queue, log_handlers, args)
-        logger.info('Leaving the parallel section.')
+        if not profile_options[ProfileOption.SILENT]:
+            logger.info('Leaving the parallel section.')
 
     # Delete result that is None in results
     results = [result for result in results if result is not None]
     n_problems = len(results)
 
     if n_problems == 0:
-        logger.info('All problems from "{plib}" are not solved successfully.')
+        if not profile_options[ProfileOption.SILENT]:
+            logger.info(f'All problems from "{plib}" are not solved successfully.')
         return None
 
     # Process the results.
