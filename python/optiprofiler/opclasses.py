@@ -3299,6 +3299,54 @@ class FeaturedProblem(Problem):
             object.__setattr__(self, name, value)
 
     @property
+    def problem(self):
+        """
+        The original (unmodified) optimization problem.
+
+        Returns
+        -------
+        `optiprofiler.opclasses.Problem`
+            The problem given at construction.
+        """
+        return self._problem
+
+    @property
+    def feature(self):
+        """
+        The feature applied to the optimization problem.
+
+        Returns
+        -------
+        `optiprofiler.opclasses.Feature`
+            The feature given at construction.
+        """
+        return self._feature
+
+    @property
+    def max_eval(self):
+        """
+        Maximum number of function evaluations.
+
+        Returns
+        -------
+        int
+            Maximum number of function evaluations.
+        """
+        return self._max_eval
+
+    @property
+    def seed(self):
+        """
+        Seed for the random number generator.
+
+        Returns
+        -------
+        int
+            Seed for the random number generator.
+        """
+        return self._seed
+
+    @property
     def fun_init(self):
         """
         Objective function value at the initial point.

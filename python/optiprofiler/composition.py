@@ -872,6 +872,18 @@ class ComposedFeaturedProblem(FeaturedProblem):
     # and its instance dictionary; it is still read, and nothing here is needed
     # for that (the arguments are in the pickle).
 
+    @property
+    def feature(self):
+        """
+        The feature applied to the optimization problem (the whole composition).
+
+        Returns
+        -------
+        `optiprofiler.opclasses.Feature`
+            The feature given at construction.
+        """
+        return self._runtime
+
     def _point(self, x, method):
         return _point_of(self, x, method)
 
