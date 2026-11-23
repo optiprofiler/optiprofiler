@@ -83,7 +83,7 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         is 'none', we will not draw the history plots. If it is 'parallel',
 %         we will draw the history plots in the same time when solvers are
 %         solving the problems. If it is 'sequential', we will draw the history
-%         plots after all the problems are solved. Default is 'sequential'.
+%         plots after all the problems are solved. Default is 'parallel'.
 %       - errorbar_type: the type of the uncertainty interval that can be
 %         either 'minmax' or 'meanstd'. When `n_runs` is greater than 1, we run
 %         several times of the experiments and get average curves and
