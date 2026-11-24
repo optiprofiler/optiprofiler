@@ -161,6 +161,7 @@ function results = solveAllProblems(solvers, plib, feature, problem_options, pro
         for i_problem = 1:n_problems
             result = tmp_results{i_problem};
             problem_types{i_problem} = result.problem_type;
+        solver_evaluation_limit_stops = false(n_problems, n_solvers, n_runs);
             problem_dims(i_problem) = result.problem_dim;
             problem_mbs(i_problem) = result.problem_mb;
             problem_mlcons(i_problem) = result.problem_mlcon;
@@ -183,6 +184,9 @@ function results = solveAllProblems(solvers, plib, feature, problem_options, pro
         end
 
         if n_problems > 0
+            if isfield(result, 'solver_evaluation_limit_stop')
+                solver_evaluation_limit_stops(i_problem, :, :) = result.solver_evaluation_limit_stop;
+            end
             max_max_eval = ceil(max_eval_factor * max(problem_dims));
         else
             max_max_eval = 1;
@@ -239,3 +243,4 @@ function results = solveAllProblems(solvers, plib, feature, problem_options, pro
     results.solver_abnormal_terminations = solver_abnormal_terminations;
     results.solver_output_fallbacks = solver_output_fallbacks;
 end
+    results.solver_evaluation_limit_stops = solver_evaluation_limit_stops;

@@ -2436,6 +2436,8 @@ class FeaturedProblem(Problem):
         self._real_n_eval_fun = 0
         self._real_n_eval_cub = 0
         self._real_n_eval_ceq = 0
+        # Whether an evaluation was refused at two times the maximum number of evaluations.
+        self._evaluation_limit_reached = False
 
         # Modify the problem according to the feature.
         self._x0 = self._feature.modifier_x0(self._seed, self._problem)
@@ -2662,6 +2664,8 @@ class FeaturedProblem(Problem):
             If the number of the objective function evaluations has reached two times the maximum function evaluations.
         """
         if self._real_n_eval_fun >= 2 * self._max_eval:
+            # `benchmark` reports a run that ends this way apart from the failures of a solver.
+            self._evaluation_limit_reached = True
             raise StopIteration(f'The number of the objective function evaluations has reached {2 * self._max_eval} (two times the maximum function evaluations).')
         self._real_n_eval_fun += 1
 
@@ -2720,6 +2724,8 @@ class FeaturedProblem(Problem):
             If the number of the nonlinear inequality constraint evaluations has reached two times the maximum function evaluations.
         """
         if self._real_n_eval_cub >= 2 * self._max_eval:
+            # `benchmark` reports a run that ends this way apart from the failures of a solver.
+            self._evaluation_limit_reached = True
             raise StopIteration(f'The number of the nonlinear inequality constraint evaluations has reached {2 * self._max_eval} (two times the maximum function evaluations).')
         self._real_n_eval_cub += 1
 
@@ -2773,6 +2779,8 @@ class FeaturedProblem(Problem):
             If the number of the nonlinear equality constraint evaluations has reached two times the maximum function evaluations.
         """
         if self._real_n_eval_ceq >= 2 * self._max_eval:
+            # `benchmark` reports a run that ends this way apart from the failures of a solver.
+            self._evaluation_limit_reached = True
             raise StopIteration(f'The number of the nonlinear equality constraint evaluations has reached {2 * self._max_eval} (two times the maximum function evaluations).')
         self._real_n_eval_ceq += 1
 
