@@ -993,6 +993,7 @@ def _benchmark(
 
     # Reserve a fresh directory atomically; a repeated timestamp is not permission
     # to overwrite another experiment (including the source of a load call).
+    path_out_existed = path_out.exists()
     if not profile_options[ProfileOption.SCORE_ONLY]:
         stamp, time_stamp = _reserve_experiment_directory(
             path_out, solver_names, problem_options, feature_stamp, time_stamp)
@@ -1237,6 +1238,8 @@ def _benchmark(
             logger.info(f'- Feature stamp: {feature_stamp}')
 
         # We will solve all the problems from all the problem libraries that user specified in the `problem_options`.
+        # The number of problems that each library selects; an experiment without any is not kept.
+        n_selected = []
         plibs = problem_options[ProblemOption.PLIBS]
         results_plibs = []
         for i, plib in enumerate(plibs):
@@ -1266,7 +1269,7 @@ def _benchmark(
             is_plot_parallel = profile_options[ProfileOption.DRAW_HIST_PLOTS] == 'parallel'
 
             # Solve all the problems from the current problem library with the specified options and get the computation results.
-            results_plib = _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue, log_handlers=log_handlers)
+            results_plib = _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue, log_handlers=log_handlers, _selected=n_selected)
 
             # If there are no problems selected or solved, skip the rest of the code, and continue to the next library.
             if results_plib is None:
@@ -1331,12 +1334,33 @@ def _benchmark(
         # Remove the None elements from results_plibs.
         results_plibs = [results_plib for results_plib in results_plibs if results_plib is not None]
         if len(results_plibs) == 0:
-            if not profile_options[ProfileOption.SILENT]:
-                logger.info('')
-                logger.info('No problems are selected or solved from any problem library.')
+            # There is nothing to draw or to score, and the scores returned are zeros. Say so
+            # also when `silent` is true: this is a warning, not progress information.
+            if sum(n_selected) == 0:
+                nothing = ('No problem is selected from any problem library by the given options, so no solver is run, '
+                           'no profile is drawn and the scores returned are zeros. Please check the options that '
+                           'select problems.')
+            else:
+                nothing = ('No problem from any problem library was solved successfully, so no profile is drawn '
+                           'and the scores returned are zeros.')
+            if listener is not None:
+                if not profile_options[ProfileOption.SILENT]:
+                    logger.info('')
+                logger.warning(nothing)
+            else:
+                print_log_message('WARNING', nothing)
             # Close the listener of the logger before returning.
             if not profile_options[ProfileOption.SCORE_ONLY]:
                 _close_logging_resources(logging_resources)
+                if sum(n_selected) == 0:
+                    # An experiment without problems has nothing to keep: do not leave its folder
+                    # behind, nor the folder of the benchmark if this call created it.
+                    shutil.rmtree(path_stamp, ignore_errors=True)
+                    if not path_out_existed:
+                        try:
+                            path_out.rmdir()
+                        except OSError:
+                            pass
             return solver_scores, None, None
 
     # Preserve completed numerical results before sequential history rendering.
@@ -2035,7 +2059,7 @@ def _solver_score_vector(value, n_solvers):
                      f'i.e. a vector of length {n_solvers}; it returned shape {scores.shape}.')
 
 
-def _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, log_handlers=()):
+def _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, log_handlers=(), _selected=None):
     """
     Solve all problems in plib satisfying problem_options using solvers in the solvers and stores the computing results.
     """
@@ -2086,6 +2110,8 @@ def _solve_all_problems(solvers, plib, feature, problem_options, profile_options
     except:
         pass
 
+    if _selected is not None:
+        _selected.append(len(problem_names))
     if not problem_names:
         if not profile_options[ProfileOption.SILENT]:
             logger.info('')

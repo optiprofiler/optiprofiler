@@ -1,7 +1,8 @@
-function results = solveAllProblems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots)
+function [results, n_selected] = solveAllProblems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots)
 %SOLVEALLPROBLEMS solves all problems in plib satisfying problem_options using solvers in the solvers and stores the computing results.
 
     results = struct();
+    n_selected = 0;
 
     % Get satisfied problem names.
     option_select = problem_options;
@@ -52,6 +53,8 @@ function results = solveAllProblems(solvers, plib, feature, problem_options, pro
         throw(addCause(failure, cause));
     end
 
+    % The number of problems that the options select from the library.
+    n_selected = numel(problem_names);
     if isempty(problem_names)
         if ~profile_options.(ProfileOptionKey.SILENT.value)
             fprintf('\n');
@@ -158,10 +161,10 @@ function results = solveAllProblems(solvers, plib, feature, problem_options, pro
         % Per-(problem, solver, run) flags for the §6 report sections.
         solver_abnormal_terminations = false(n_problems, n_solvers, n_runs);
         solver_output_fallbacks = false(n_problems, n_solvers, n_runs);
+        solver_evaluation_limit_stops = false(n_problems, n_solvers, n_runs);
         for i_problem = 1:n_problems
             result = tmp_results{i_problem};
             problem_types{i_problem} = result.problem_type;
-        solver_evaluation_limit_stops = false(n_problems, n_solvers, n_runs);
             problem_dims(i_problem) = result.problem_dim;
             problem_mbs(i_problem) = result.problem_mb;
             problem_mlcons(i_problem) = result.problem_mlcon;
@@ -181,12 +184,12 @@ function results = solveAllProblems(solvers, plib, feature, problem_options, pro
             if isfield(result, 'solver_output_fallback')
                 solver_output_fallbacks(i_problem, :, :) = result.solver_output_fallback;
             end
-        end
-
-        if n_problems > 0
             if isfield(result, 'solver_evaluation_limit_stop')
                 solver_evaluation_limit_stops(i_problem, :, :) = result.solver_evaluation_limit_stop;
             end
+        end
+
+        if n_problems > 0
             max_max_eval = ceil(max_eval_factor * max(problem_dims));
         else
             max_max_eval = 1;
@@ -242,5 +245,5 @@ function results = solveAllProblems(solvers, plib, feature, problem_options, pro
     results.solvers_successes = solvers_successes;
     results.solver_abnormal_terminations = solver_abnormal_terminations;
     results.solver_output_fallbacks = solver_output_fallbacks;
-end
     results.solver_evaluation_limit_stops = solver_evaluation_limit_stops;
+end
