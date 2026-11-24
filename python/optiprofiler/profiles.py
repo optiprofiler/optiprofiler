@@ -605,7 +605,17 @@ def _benchmark(
     max_eval_factor : int, optional
         The factor multiplied to each problem's dimension to
         get the maximum number of evaluations for each problem. Default is
-        500.
+        500. Only the evaluations within this budget are recorded and used
+        by the profiles. Reaching the budget does not stop a solver: a
+        further evaluation returns the last value obtained within the
+        budget. A solver that still evaluates after two times the budget
+        is stopped by an exception (``StopIteration``) raised from the
+        objective or constraint function. Unless the solver handles that
+        exception and returns a point, the run then has no output: its
+        history stands, the initial point is recorded in place of the
+        output, and the run never passes the output-based test.
+        ``test_log/report.txt`` lists the runs stopped in this way apart
+        from the runs in which the solver failed by itself.
     max_tol_order : int, optional
         The maximum order of the tolerance. In any profile
         (performance profiles, data profiles, and log-ratio profiles), we
@@ -2108,6 +2118,9 @@ def _build_profiles(
 
         solver_abnormal_terminations_merged = _collect_flag('solver_abnormal_terminations')
         solver_output_fallbacks_merged = _collect_flag('solver_output_fallbacks')
+        # Experiments saved before these runs were recorded apart list them with the failures.
+        limit_stops_recorded = all('solver_evaluation_limit_stops' in plib_dict for plib_dict in results_plibs)
+        solver_evaluation_limit_stops_merged = _collect_flag('solver_evaluation_limit_stops')
 
         # Every summary writer must be closed before a failure propagates: the
         # exception's traceback keeps this frame, and with it the writers,
@@ -2339,24 +2352,35 @@ def _build_profiles(
                     # crash IS preserved and used for history-based
                     # profiles; only the output-based profile is
                     # affected (the run never passes it -- see the next
-                    # section).
+                    # section). The runs that the package stopped at two
+                    # times the budget are not failures of a solver and
+                    # have their own section.
                     solver_names_no_esc = [s.replace('\\_', '_') for s in profile_options[ProfileOption.SOLVER_NAMES]]
-                    fid.write('\n')
-                    fid.write('## Solver runs that terminated abnormally (history is preserved; the output never passes the output-based test)\n')
-                    if np.any(solver_abnormal_terminations_merged):
-                        for i_solver in range(n_solvers):
-                            for i_run in range(n_runs):
-                                col = solver_abnormal_terminations_merged[:, i_solver, i_run]
-                                if np.any(col):
-                                    fid.write('\n')
-                                    fid.write(f'solver = {solver_names_no_esc[i_solver]:<{len(max(solver_names_no_esc, key=len))}s}  run = {i_run + 1:<3d}:\t\t')
-                                    for i_problem in range(n_problems):
-                                        if col[i_problem]:
-                                            fid.write(f'{problem_names_merged[i_problem]:<{max_name_length}s} ')
+                    sections = [
+                        ('## Solver runs that terminated abnormally (history is preserved; the output never passes the output-based test)',
+                         solver_abnormal_terminations_merged & ~solver_evaluation_limit_stops_merged),
+                        ('## Solver runs stopped by OptiProfiler at two times the maximum number of evaluations (history is preserved; '
+                         'the output never passes the output-based test)', solver_evaluation_limit_stops_merged)]
+                    for i_section, (title, flags) in enumerate(sections):
                         fid.write('\n')
-                    else:
-                        fid.write('\n')
-                        fid.write('This part is empty.\n')
+                        fid.write(title + '\n')
+                        if np.any(flags):
+                            for i_solver in range(n_solvers):
+                                for i_run in range(n_runs):
+                                    col = flags[:, i_solver, i_run]
+                                    if np.any(col):
+                                        fid.write('\n')
+                                        fid.write(f'solver = {solver_names_no_esc[i_solver]:<{len(max(solver_names_no_esc, key=len))}s}  run = {i_run + 1:<3d}:\t\t')
+                                        for i_problem in range(n_problems):
+                                            if col[i_problem]:
+                                                fid.write(f'{problem_names_merged[i_problem]:<{max_name_length}s} ')
+                            fid.write('\n')
+                        elif i_section == 1 and not limit_stops_recorded:
+                            fid.write('\n')
+                            fid.write('The loaded experiment does not record these runs apart; they are among the runs of the previous section.\n')
+                        else:
+                            fid.write('\n')
+                            fid.write('This part is empty.\n')
 
                     # Record (solver, problem, run) triples whose output
                     # was REPLACED by the initial point because the
@@ -2791,6 +2815,10 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
         r.get('solver_output_fallback', np.zeros((n_solvers, n_runs), dtype=bool))
         for r in results
     ])
+    solver_evaluation_limit_stops = np.array([
+        r.get('solver_evaluation_limit_stop', np.zeros((n_solvers, n_runs), dtype=bool))
+        for r in results
+    ])
 
     if n_problems > 0:
         max_max_eval = int(np.ceil(max_eval_factor * np.max(problem_dims)))
@@ -2855,6 +2883,7 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
     results['solvers_successes'] = solvers_successes
     results['solver_abnormal_terminations'] = solver_abnormal_terminations
     results['solver_output_fallbacks'] = solver_output_fallbacks
+    results['solver_evaluation_limit_stops'] = solver_evaluation_limit_stops
     results['reference_records'] = [r['reference_records'] for r in completed_results]
     results['reference_fallback_reasons'] = [r['reference_fallback_reasons'] for r in completed_results]
     results['reference_history_failures'] = [r['reference_history_failures'] for r in completed_results]
@@ -3075,6 +3104,10 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
     # ``_solve_one_problem`` above.
     solver_abnormal_terminations = np.full((n_solvers, n_runs), False)
     solver_output_fallbacks = np.full((n_solvers, n_runs), False)
+    # Among the abnormal terminations, the runs that ended because the package refused an
+    # evaluation at two times the budget; the report lists them apart from the failures of
+    # a solver.
+    solver_evaluation_limit_stops = np.full((n_solvers, n_runs), False)
     reference_history_failures = []
 
     # The number of real runs for each solver, which is determined by feature and solver_isrand.
@@ -3190,6 +3223,8 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                         # below (since ``x is featured_problem.x0`` here).
                         solver_abnormal_terminations[i_solver, i_run] = True
                         solver_output_fallbacks[i_solver, i_run] = True
+                        solver_evaluation_limit_stops[i_solver, i_run] = bool(
+                            getattr(featured_problem, '_evaluation_limit_reached', False))
                         if profile_options[ProfileOption.SOLVER_VERBOSE] >= 1:
                             logger.warning(
                                 f'An error occurred while solving {problem_name} with {solver_log_names[i_solver]} '
@@ -3317,6 +3352,7 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                 maxcv_out[i_solver, j] = maxcv_out[i_solver, 0]
                 solver_abnormal_terminations[i_solver, j] = solver_abnormal_terminations[i_solver, 0]
                 solver_output_fallbacks[i_solver, j] = solver_output_fallbacks[i_solver, 0]
+                solver_evaluation_limit_stops[i_solver, j] = solver_evaluation_limit_stops[i_solver, 0]
 
     # Complete fun_inits / maxcv_inits when real_n_runs[i_solver] < n_runs
     # for *every* solver (which forces real_n_runs[i_solver] == 1 for all
@@ -3358,6 +3394,7 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
         'solvers_success': solvers_success,
         'solver_abnormal_termination': solver_abnormal_terminations,
         'solver_output_fallback': solver_output_fallbacks,
+        'solver_evaluation_limit_stop': solver_evaluation_limit_stops,
     }
     if profile_options.get('_eval_report_enabled', False):
         result['eval_report_metadata'] = {
