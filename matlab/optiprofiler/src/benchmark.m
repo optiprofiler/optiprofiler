@@ -270,7 +270,13 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         Note that if `n_runs` is not specified, we will set it 5 for the
 %         randomized solvers.
 %       - solver_names: the names of the solvers. Default is the names of the
-%         function handles in `solvers`.
+%         function handles in `solvers`. With `load`, the names of the loaded
+%         experiment are the default, and other names given here rename the
+%         solvers in the whole new experiment (folder name, figures, report.txt
+%         and the saved data, so that a later load of the new experiment shows
+%         them too); the names under which the solvers were run are then
+%         listed in report.txt as source solver names and kept in the saved
+%         data as `source_solver_names`.
 %       - solver_verbose: the level of the verbosity of the solvers. `0` means
 %         no verbosity, `1` means some verbosity, and `2` means full verbosity.
 %         With `silent` true the level is 0, so nothing of a solver is printed,

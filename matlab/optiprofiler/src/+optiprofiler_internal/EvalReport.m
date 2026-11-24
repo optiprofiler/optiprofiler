@@ -545,6 +545,11 @@ classdef EvalReport < handle
                     for key = {'retained_problem_indices', 'retained_solver_indices'}
                         if isfield(value, key{1}), retained.(key{1}) = value.(key{1}); end
                     end
+                    % Present after a load that renamed the solvers.
+                    if isfield(value, 'source_solver_names') && ~isempty(value.source_solver_names)
+                        retained.solver_names = optiprofiler_internal.EvalReport.configuration(reshape(cellstr(value.solver_names), 1, []));
+                        retained.source_solver_names = optiprofiler_internal.EvalReport.configuration(reshape(cellstr(value.source_solver_names), 1, []));
+                    end
                     if ~isfield(self.document.configuration, 'retained_result_metadata')
                         self.document.configuration.retained_result_metadata = {};
                     end
