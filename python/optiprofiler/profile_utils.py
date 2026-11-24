@@ -305,6 +305,14 @@ def check_validity_profile_options(solvers, profile_options):
             raise ValueError(f'Option {ProfileOption.SOLVER_NAMES} must have the same length as the number of solvers ({len(solvers)}).')
         if any(not isinstance(name, str) for name in profile_options[ProfileOption.SOLVER_NAMES]):
             raise TypeError(f'Option {ProfileOption.SOLVER_NAMES} must be a list of strings.')
+        # Two solvers with one name cannot be told apart in the legends, in the report or in
+        # the saved data.
+        names = profile_options[ProfileOption.SOLVER_NAMES]
+        repeated = list(dict.fromkeys(name for name in names if names.count(name) > 1))
+        if repeated:
+            raise ValueError(f'Option {ProfileOption.SOLVER_NAMES} must give each solver a different name, but '
+                             + ', '.join(repr(name) for name in repeated) + (' is' if len(repeated) == 1 else ' are')
+                             + ' given more than once.')
 
     if ProfileOption.SOLVER_ISRAND in profile_options:
         if not isinstance(profile_options[ProfileOption.SOLVER_ISRAND], list):

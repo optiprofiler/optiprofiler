@@ -739,7 +739,7 @@ def _benchmark(
         Note that if 'n_runs' is not specified, we will set it 5 for the
         randomized solvers.
     solver_names : list of str, optional
-        The names of the solvers. Default is the names of the
+        The names of the solvers, all different. Default is the names of the
         callables in solvers. With ``load``, the names of the loaded
         experiment are the default, and other names given here rename the
         solvers in the whole new experiment (folder name, figures,
