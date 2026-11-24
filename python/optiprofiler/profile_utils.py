@@ -811,6 +811,10 @@ def write_report(profile_options, results_plibs, path_report, path_readme_log):
             fid.write("## Summary of the experiment\n\n")
             solver_names = results_plibs[0]['solver_names']
             fid.write(f"Solver names:            {', '.join(solver_names)}\n")
+            # After a load that renamed the solvers: the names under which they were run.
+            source_names = results_plibs[0].get('source_solver_names')
+            if source_names is not None and len(source_names) > 0 and list(source_names) != list(solver_names):
+                fid.write(f"Source solver names:     {', '.join(source_names)}\n")
             fid.write(f"Problem types:           {results_plibs[0]['ptype']}\n")
             fid.write(f"Problem mindim:          {results_plibs[0]['mindim']}\n")
             fid.write(f"Problem maxdim:          {results_plibs[0]['maxdim']}\n")

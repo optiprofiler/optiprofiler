@@ -740,7 +740,13 @@ def _benchmark(
         randomized solvers.
     solver_names : list of str, optional
         The names of the solvers. Default is the names of the
-        callables in solvers.
+        callables in solvers. With ``load``, the names of the loaded
+        experiment are the default, and other names given here rename the
+        solvers in the whole new experiment (folder name, figures,
+        ``report.txt`` and the saved data, so that a later load of the new
+        experiment shows them too); the names under which the solvers were
+        run are then listed in ``report.txt`` as source solver names and
+        kept in the saved data as ``source_solver_names``.
     solver_verbose : int, optional
         The level of the verbosity of the solvers. 0 means
         no verbosity, 1 means some verbosity, and 2 means full verbosity.
