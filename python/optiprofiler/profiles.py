@@ -8,6 +8,7 @@ import shutil
 import inspect
 import logging
 import importlib.util
+import threading
 import time
 import warnings
 from contextlib import redirect_stderr, redirect_stdout
@@ -84,10 +85,39 @@ def _append_quantized_truth_note(feature, is_load, results_plibs, path_report, p
     add_note_to_readme(path_readme, note)
 
 
-def _close_logging_resources(resources):
-    """Close benchmark logging resources once, including on exceptions."""
+# Seconds given to the log listener to stop after workers were terminated.
+_ABORT_LISTENER_TIMEOUT = 5.0
+
+
+def _stop_listener_within(listener, timeout):
+    """Stop a queue listener, giving up after ``timeout`` seconds."""
+    errors = []
+
+    def stop():
+        try:
+            listener.stop()
+        except Exception as exc:
+            errors.append(exc)
+
+    stopper = threading.Thread(target=stop, daemon=True)
+    stopper.start()
+    stopper.join(timeout)
+    return not stopper.is_alive(), errors
+
+
+def _close_logging_resources(resources, aborting=False):
+    """Close benchmark logging resources once, including on exceptions.
+
+    With ``aborting``, or when workers of a pool were terminated (see
+    ``_solve_in_pool``), a worker may have been killed while it held the write
+    lock of the log queue, so that the stop sentinel of the listener can never be
+    delivered. The listener is then abandoned after a bounded wait instead of
+    joined forever.
+    """
     listener = resources.pop('listener', None)
     log_queue = resources.pop('log_queue', None)
+    aborting = aborting or bool(getattr(log_queue, 'writer_terminated', False))
+    listener_abandoned = False
     cleanup_errors = []
     if log_queue is not None:
         root_logger = logging.getLogger()
@@ -99,10 +129,15 @@ def _close_logging_resources(resources):
                 except Exception as exc:
                     cleanup_errors.append(exc)
     if listener is not None:
-        try:
-            listener.stop()
-        except Exception as exc:
-            cleanup_errors.append(exc)
+        if aborting:
+            stopped, errors = _stop_listener_within(listener, _ABORT_LISTENER_TIMEOUT)
+            listener_abandoned = not stopped
+            cleanup_errors.extend(errors)
+        else:
+            try:
+                listener.stop()
+            except Exception as exc:
+                cleanup_errors.append(exc)
         for handler in listener.handlers:
             if hasattr(handler, 'close'):
                 try:
@@ -110,6 +145,12 @@ def _close_logging_resources(resources):
                 except Exception as exc:
                     cleanup_errors.append(exc)
     if log_queue is not None:
+        if aborting and hasattr(log_queue, 'cancel_join_thread'):
+            # The feeder thread can be blocked on the same dead writer lock.
+            try:
+                log_queue.cancel_join_thread()
+            except Exception as exc:
+                cleanup_errors.append(exc)
         try:
             log_queue.close()
         except Exception as exc:
@@ -118,6 +159,14 @@ def _close_logging_resources(resources):
             log_queue.join_thread()
         except Exception as exc:
             cleanup_errors.append(exc)
+    if listener_abandoned:
+        warnings.warn(
+            f'The benchmark log listener did not stop within {_ABORT_LISTENER_TIMEOUT:g} seconds after '
+            'workers were terminated (one of them may have held the log queue); it was abandoned, and '
+            'log records still queued may be missing from the console and any log file.',
+            RuntimeWarning,
+            stacklevel=2,
+        )
     if cleanup_errors and sys.exc_info()[0] is None:
         warnings.warn(
             f'Failed to close one or more benchmark logging resources: '
@@ -2025,12 +2074,22 @@ def benchmark(
                 _logging_resources=logging_resources,
                 **kwargs,
             )
+    except BaseException:
+        # Cleanup must not replace the original exception or wait forever on a
+        # log queue left locked by a terminated worker.
+        try:
+            _close_logging_resources(logging_resources, aborting=True)
+        except BaseException:
+            pass
+        raise
     finally:
         _close_logging_resources(logging_resources)
 
 
 # Seconds given to the workers of a pool to exit by themselves before they are terminated.
 _WORKER_EXIT_TIMEOUT = 30.0
+# Seconds between two looks at the workers of a pool while their results are awaited.
+_WORKER_WATCH_INTERVAL = 1.0
 
 
 def _solve_in_pool(n_jobs, log_queue, log_handlers, args):
@@ -2048,6 +2107,17 @@ def _solve_in_pool(n_jobs, log_queue, log_handlers, args):
     when it exits. The handlers that write the records are therefore held while
     the workers are forked, and the wait for the workers is bounded: a worker
     that only waits to exit has delivered its records and can be terminated.
+
+    A worker that ends before its time (a solver that ends the interpreter, a
+    process killed by the system) takes its task with it: the pool starts another
+    worker, but the result never arrives, and waiting for it would never end. The
+    workers are therefore watched while the results are awaited, and the run stops
+    with an error when one of them has ended.
+
+    Whenever workers are terminated (after the bounded wait, or because an error
+    or an interruption ends the run), one of them may have held the write lock of
+    the log queue. The queue is marked, and the listener is then stopped within a
+    bound (see ``_close_logging_resources``).
     """
     known = set(multiprocessing.active_children())
     for handler in log_handlers:
@@ -2057,13 +2127,31 @@ def _solve_in_pool(n_jobs, log_queue, log_handlers, args):
     finally:
         for handler in reversed(log_handlers):
             handler.release()
-    with pool:
-        results = pool.starmap(_solve_one_problem_wrapper, args)
-        pool.close()
-        deadline = time.monotonic() + _WORKER_EXIT_TIMEOUT
-        for worker in multiprocessing.active_children():
-            if worker not in known:
+    workers = [worker for worker in multiprocessing.active_children() if worker not in known]
+    terminated = True
+    try:
+        with pool:
+            pending = pool.starmap_async(_solve_one_problem_wrapper, args)
+            while True:
+                try:
+                    results = pending.get(_WORKER_WATCH_INTERVAL)
+                    break
+                except multiprocessing.TimeoutError:
+                    ended = [worker for worker in workers if worker.exitcode is not None]
+                    if ended:
+                        raise RuntimeError(
+                            f'A worker process ended unexpectedly (exit code {ended[0].exitcode}) while the problems '
+                            'were being solved, so the result of the problem it was solving is lost. This happens '
+                            'when a solver or a problem ends the Python interpreter, or when the system kills the '
+                            'process, for example for lack of memory.') from None
+            pool.close()
+            deadline = time.monotonic() + _WORKER_EXIT_TIMEOUT
+            for worker in workers:
                 worker.join(max(0.0, deadline - time.monotonic()))
+            terminated = any(worker.exitcode is None for worker in workers)
+    finally:
+        if terminated and log_queue is not None:
+            log_queue.writer_terminated = True
     return results
 
 
