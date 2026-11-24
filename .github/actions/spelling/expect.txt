@@ -14,11 +14,13 @@ AFeatured
 AFile
 AFinite
 AFlagged
+agg
 ALibrary
 ALinear
 ALink
 ALinked
 allclose
+ALoad
 AName
 ANonzero
 APFS
@@ -36,6 +38,7 @@ argmin
 argsort
 arity
 ARuntime
+ASGLU
 ASimilar
 ASmall
 astype
@@ -85,6 +88,7 @@ coordinatewise
 copybutton
 CREDENTIALFREENAME
 CREDENTIALFREEURLS
+cumsum
 currentmodule
 cxxabi
 damagedtoy
