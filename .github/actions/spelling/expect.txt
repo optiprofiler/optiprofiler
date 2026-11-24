@@ -23,6 +23,7 @@ copybutton
 cumsum
 currentmodule
 dtype
+dvipng
 endblock
 endfor
 eps
