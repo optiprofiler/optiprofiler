@@ -82,6 +82,13 @@ classdef FeaturedProblem < Problem
         last_ceq
     end
 
+    properties (Hidden, GetAccess = public, SetAccess = private)
+
+        % Whether an evaluation was refused at two times max_eval. `benchmark` reports a run that
+        % ends this way apart from the failures of a solver.
+        evaluation_limit_reached = false
+    end
+
     properties (Dependent)
 
         n_eval_fun
@@ -261,6 +268,7 @@ classdef FeaturedProblem < Problem
             %}
 
             if obj.real_n_eval_fun >= 2 * obj.max_eval
+                obj.evaluation_limit_reached = true;
                 error("MATLAB:FeaturedProblem:funExceedTerminationEval", "The number of the objective function evaluations has reached %d (two times the maximum function evaluations).", 2 * obj.max_eval);
             end
             obj.real_n_eval_fun = obj.real_n_eval_fun + 1;
@@ -313,6 +321,7 @@ classdef FeaturedProblem < Problem
             %}
 
             if obj.real_n_eval_cub >= 2 * obj.max_eval
+                obj.evaluation_limit_reached = true;
                 error("MATLAB:FeaturedProblem:cubExceedTerminationEval", "The number of the nonlinear inequality constraint evaluations has reached %d (two times the maximum function evaluations).", 2 * obj.max_eval);
             end
             obj.real_n_eval_cub = obj.real_n_eval_cub + 1;
@@ -362,6 +371,7 @@ classdef FeaturedProblem < Problem
             %}
 
             if obj.real_n_eval_ceq >= 2 * obj.max_eval
+                obj.evaluation_limit_reached = true;
                 error("MATLAB:FeaturedProblem:ceqExceedTerminationEval", "The number of the nonlinear equality constraint evaluations has reached %d (two times the maximum function evaluations).", 2 * obj.max_eval);
             end
             obj.real_n_eval_ceq = obj.real_n_eval_ceq + 1;

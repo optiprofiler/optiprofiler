@@ -46,6 +46,9 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
     % documented above.
     solver_abnormal_terminations = false(n_solvers, n_runs);
     solver_output_fallbacks = false(n_solvers, n_runs);
+    % Among the abnormal terminations, the runs that ended because the package refused an evaluation
+    % at two times the budget; the report lists them apart from the failures of a solver.
+    solver_evaluation_limit_stops = false(n_solvers, n_runs);
 
     % The number of real runs for each solver, which is determined by feature and solver_isrand.
     real_n_runs = n_runs * ones(n_solvers, 1);
@@ -150,6 +153,7 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
                     % (since x is featured_problem.x0 here).
                     solver_abnormal_terminations(i_solver, i_run) = true;
                     solver_output_fallbacks(i_solver, i_run) = true;
+                    solver_evaluation_limit_stops(i_solver, i_run) = featured_problem.evaluation_limit_reached;
                     if profile_options.(ProfileOptionKey.SOLVER_VERBOSE.value) ~= 0
                         printOptiProfilerMessage('WARNING', sprintf('An error occurred while solving %s with %s (run %d/%d): %s', problem_name, solver_log_names{i_solver}, i_run, real_n_runs(i_solver), shortenMessageForLog(Exception.message)));
                     end
@@ -267,6 +271,7 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
                 maxcv_out(i_solver, j) = maxcv_out(i_solver, 1);
                 solver_abnormal_terminations(i_solver, j) = solver_abnormal_terminations(i_solver, 1);
                 solver_output_fallbacks(i_solver, j) = solver_output_fallbacks(i_solver, 1);
+                solver_evaluation_limit_stops(i_solver, j) = solver_evaluation_limit_stops(i_solver, 1);
             end
         end
     end
@@ -302,6 +307,7 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
     result.solvers_success = solvers_success;
     result.solver_abnormal_termination = solver_abnormal_terminations;
     result.solver_output_fallback = solver_output_fallbacks;
+    result.solver_evaluation_limit_stop = solver_evaluation_limit_stops;
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%% History plots of the computation %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
