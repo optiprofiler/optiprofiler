@@ -231,6 +231,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
         % Per-(problem, solver, run) flags for the §6 report sections.
         solver_abnormal_terminations = false(n_problems, n_solvers, n_runs);
         solver_output_fallbacks = false(n_problems, n_solvers, n_runs);
+        solver_evaluation_limit_stops = false(n_problems, n_solvers, n_runs);
         for i_problem = 1:n_problems
             result = tmp_results{i_problem};
             problem_types{i_problem} = result.problem_type;
@@ -254,6 +255,9 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
             end
             if isfield(result, 'solver_output_fallback')
                 solver_output_fallbacks(i_problem, :, :) = result.solver_output_fallback;
+            end
+            if isfield(result, 'solver_evaluation_limit_stop')
+                solver_evaluation_limit_stops(i_problem, :, :) = result.solver_evaluation_limit_stop;
             end
         end
 
@@ -318,6 +322,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
     results.solvers_successes = solvers_successes;
     results.solver_abnormal_terminations = solver_abnormal_terminations;
     results.solver_output_fallbacks = solver_output_fallbacks;
+    results.solver_evaluation_limit_stops = solver_evaluation_limit_stops;
 end
 
 function identifier = loadFailureIdentifier(load_error)

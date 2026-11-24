@@ -391,6 +391,9 @@ function results_plib = truncate_solvers(results_plib, solvers_to_load)
     if isfield(results_plib, 'solver_output_fallbacks')
         results_plib.solver_output_fallbacks = results_plib.solver_output_fallbacks(:, solvers_to_load, :);
     end
+    if isfield(results_plib, 'solver_evaluation_limit_stops')
+        results_plib.solver_evaluation_limit_stops = results_plib.solver_evaluation_limit_stops(:, solvers_to_load, :);
+    end
 end
 
 function results_plib = truncate_problems(results_plib, problem_options)
@@ -580,6 +583,9 @@ function results_plib = truncate_problems(results_plib, problem_options)
     end
     if isfield(results_plib, 'solver_output_fallbacks')
         results_plib.solver_output_fallbacks = results_plib.solver_output_fallbacks(p_to_load, :, :);
+    end
+    if isfield(results_plib, 'solver_evaluation_limit_stops')
+        results_plib.solver_evaluation_limit_stops = results_plib.solver_evaluation_limit_stops(p_to_load, :, :);
     end
 end
 

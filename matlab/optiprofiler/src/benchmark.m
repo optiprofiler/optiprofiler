@@ -147,7 +147,16 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         is issued when that name differs from the saved feature.
 %       - max_eval_factor: the factor multiplied to each problem's dimension to
 %         get the maximum number of evaluations for each problem. Default is
-%         500.
+%         500. Only the evaluations within this budget are recorded and used
+%         by the profiles. Reaching the budget does not stop a solver: a
+%         further evaluation returns the last value obtained within the
+%         budget. A solver that still evaluates after two times the budget is
+%         stopped by an error raised from the objective or constraint
+%         function. Unless the solver handles that error and returns a point,
+%         the run then has no output: its history stands, the initial point is
+%         recorded in place of the output, and the run never passes the
+%         output-based test. test_log/report.txt lists the runs stopped in
+%         this way apart from the runs in which the solver failed by itself.
 %       - max_tol_order: the maximum order of the tolerance. In any profile
 %         (performance profiles, data profiles, and log-ratio profiles), we
 %         need to set a group of 'tolerances' to define the convergence test of
@@ -2096,6 +2105,9 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             % fields (kept for backward compatibility).
             solver_abnormal_terminations_merged = false(n_problems, n_solvers, n_runs);
             solver_output_fallbacks_merged = false(n_problems, n_solvers, n_runs);
+            % Experiments saved before these runs were recorded apart list them with the failures.
+            solver_evaluation_limit_stops_merged = false(n_problems, n_solvers, n_runs);
+            limit_stops_recorded = true;
             row_offset = 0;
             for i_plib = 1:size(results_plibs, 2)
                 results_plib = results_plibs{i_plib};
@@ -2109,6 +2121,11 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 if isfield(results_plib, 'solver_output_fallbacks')
                     solver_output_fallbacks_merged(row_offset+1:row_offset+n_p, :, :) = results_plib.solver_output_fallbacks;
                 end
+                if isfield(results_plib, 'solver_evaluation_limit_stops')
+                    solver_evaluation_limit_stops_merged(row_offset+1:row_offset+n_p, :, :) = results_plib.solver_evaluation_limit_stops;
+                else
+                    limit_stops_recorded = false;
+                end
                 row_offset = row_offset + n_p;
             end
 
@@ -2119,27 +2136,38 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             % BEFORE the crash is preserved and used for the
             % history-based profiles; only the output-based profile is
             % affected (the run never passes it -- see the next section).
-            fprintf(fid, "\n");
-            fprintf(fid, "## Solver runs that terminated abnormally (history is preserved; the output never passes the output-based test)\n");
-            if any(solver_abnormal_terminations_merged(:))
-                for i_solver = 1:n_solvers
-                    for i_run = 1:n_runs
-                        col = solver_abnormal_terminations_merged(:, i_solver, i_run);
-                        if any(col)
-                            fprintf(fid, "\n");
-                            fprintf(fid, "solver = %-*s  run = %-3d:\t\t", max_solver_name_length, results_plibs{1}.solver_names{i_solver}, i_run);
-                            for i_problem = 1:n_problems
-                                if col(i_problem)
-                                    fprintf(fid, "%-*s ", max_name_length, problem_names_merged{i_problem});
+            % The runs that the package stopped at two times the budget
+            % are not failures of a solver and have their own section.
+            section_titles = {'## Solver runs that terminated abnormally (history is preserved; the output never passes the output-based test)', ...
+                '## Solver runs stopped by OptiProfiler at two times the maximum number of evaluations (history is preserved; the output never passes the output-based test)'};
+            section_flags = {solver_abnormal_terminations_merged & ~solver_evaluation_limit_stops_merged, solver_evaluation_limit_stops_merged};
+            for i_section = 1:2
+                flags = section_flags{i_section};
+                fprintf(fid, "\n");
+                fprintf(fid, "%s\n", section_titles{i_section});
+                if any(flags(:))
+                    for i_solver = 1:n_solvers
+                        for i_run = 1:n_runs
+                            col = flags(:, i_solver, i_run);
+                            if any(col)
+                                fprintf(fid, "\n");
+                                fprintf(fid, "solver = %-*s  run = %-3d:\t\t", max_solver_name_length, results_plibs{1}.solver_names{i_solver}, i_run);
+                                for i_problem = 1:n_problems
+                                    if col(i_problem)
+                                        fprintf(fid, "%-*s ", max_name_length, problem_names_merged{i_problem});
+                                    end
                                 end
                             end
                         end
                     end
+                    fprintf(fid, "\n");
+                elseif i_section == 2 && ~limit_stops_recorded
+                    fprintf(fid, "\n");
+                    fprintf(fid, "The loaded experiment does not record these runs apart; they are among the runs of the previous section.\n");
+                else
+                    fprintf(fid, "\n");
+                    fprintf(fid, "This part is empty.\n");
                 end
-                fprintf(fid, "\n");
-            else
-                fprintf(fid, "\n");
-                fprintf(fid, "This part is empty.\n");
             end
 
             % Solver runs whose output was REPLACED by the initial point
