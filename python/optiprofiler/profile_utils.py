@@ -1010,22 +1010,56 @@ def add_to_readme(path_readme, filename, description):
         content_str = content_str[0].upper() + content_str[1:]
 
     try:
+        wrapped_filename = textwrap.wrap(filename, width=name_width)
+        wrapped_desc = textwrap.wrap(content_str, width=desc_width)
+
+        if not wrapped_filename:
+            wrapped_filename = ['']
+
+        n_lines = max(len(wrapped_filename), len(wrapped_desc))
+
+        entry = ''
+        for i in range(n_lines):
+            f_part = wrapped_filename[i] if i < len(wrapped_filename) else ''
+            # Type only appears on the first line
+            t_part = type_str if i == 0 else ''
+            d_part = wrapped_desc[i] if i < len(wrapped_desc) else ''
+
+            entry += f"{f_part:<{name_width}}{' ' * gap}{t_part:<{type_width}}{' ' * gap}{d_part}\n"
+
+        # The table ends where the notes begin: a row written after a note
+        # goes above the notes, so that the table stays in one piece.
+        content = ''
+        if os.path.exists(path_readme):
+            with open(path_readme, 'r') as f:
+                content = f.read()
+        position = content.find(_README_NOTES)
+        if position < 0:
+            with open(path_readme, 'a') as f:
+                f.write(entry)
+        else:
+            with open(path_readme, 'w') as f:
+                f.write(content[:position] + entry + content[position:])
+    except Exception:
+        pass
+
+
+# The notes of a README file follow its table under this heading.
+_README_NOTES = '\n# Notes\n'
+
+
+def add_note_to_readme(path_readme, note):
+    """
+    Add a remark below the table of the README file.
+    """
+    try:
+        content = ''
+        if os.path.exists(path_readme):
+            with open(path_readme, 'r') as f:
+                content = f.read()
         with open(path_readme, 'a') as f:
-            wrapped_filename = textwrap.wrap(filename, width=name_width)
-            wrapped_desc = textwrap.wrap(content_str, width=desc_width)
-            
-            if not wrapped_filename:
-                wrapped_filename = ['']
-            
-            n_lines = max(len(wrapped_filename), len(wrapped_desc))
-            
-            for i in range(n_lines):
-                f_part = wrapped_filename[i] if i < len(wrapped_filename) else ''
-                # Type only appears on the first line
-                t_part = type_str if i == 0 else ''
-                d_part = wrapped_desc[i] if i < len(wrapped_desc) else ''
-                
-                line = f"{f_part:<{name_width}}{' ' * gap}{t_part:<{type_width}}{' ' * gap}{d_part}\n"
-                f.write(line)
+            if _README_NOTES not in content:
+                f.write(_README_NOTES)
+            f.write('\n' + note + '\n')
     except Exception:
         pass
