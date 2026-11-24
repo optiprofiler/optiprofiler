@@ -1909,7 +1909,7 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
         % Store the summary pdf. We will name the summary pdf as "summary_stamp.pdf" and store
         % it under path_stamp. We will also put a "summary.pdf" in the path_out directory, which will
         % be a merged pdf of latest 10 "summary_stamp.pdf" under path_out following descending order
-        % of their time stamps.
+        % of their time stamps, unless a summary.pdf that OptiProfiler did not write is there.
         summary_name = ['summary_', stamp];
         if n_rows > 0
             if ~profile_options.(ProfileOptionKey.SILENT.value)
@@ -1959,8 +1959,17 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
         summary_files = summary_files(idx);
         % Keep only the latest 10 summary PDF files.
         summary_files = summary_files(1:min(10, numel(summary_files)));
+        path_aggregate = fullfile(path_out, 'summary.pdf');
+        publish_aggregate = isManagedSummary(path_aggregate);
+        if ~publish_aggregate
+            % For example, a load from a working directory that holds a summary.pdf of the user.
+            % Leave that file untouched.
+            printOptiProfilerMessage('WARNING', sprintf(['%s has no matching OptiProfiler record and may be a user file, so ', ...
+                'it is left unchanged and the combined summary of the latest runs is not updated. Move or delete it to let ', ...
+                'OptiProfiler maintain it again. The summary of this run is in %s.'], path_aggregate, path_stamp));
+        end
         % Without a summary of any run there is nothing to merge: every summarize option can be off.
-        if ~isempty(summary_files)
+        if publish_aggregate && ~isempty(summary_files)
             try
                 % Each run owns its staging directory. Concurrent benchmark calls
                 % must not stage or delete temporary PDFs in the shared path_out.
@@ -1974,7 +1983,8 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
                 mergePdfs(path_staging, 'summary.pdf', path_staging);
                 % A same-filesystem atomic replacement preserves the old aggregate
                 % if merging/replacement fails and prevents readers seeing a gap.
-                atomicReplaceFile(fullfile(path_staging, 'summary.pdf'), fullfile(path_out, 'summary.pdf'));
+                atomicReplaceFile(fullfile(path_staging, 'summary.pdf'), path_aggregate);
+                recordManagedSummary(path_aggregate);
             catch ME
                 % Missing output is actionable even in silent mode. Preserve full
                 % backend diagnostics and provide a visible current-run fallback.
@@ -2144,6 +2154,71 @@ function deleteFileIfExists(file)
     if isfile(file)
         delete(file);
     end
+end
+
+function managed = isManagedSummary(aggregate)
+    % The aggregate may be (re)written only if it is absent or is still the file that
+    % recordManagedSummary recorded when OptiProfiler published it. A file of that name without a
+    % matching record (a file of the user, or one written by a version without records) is not
+    % OptiProfiler's to replace.
+    managed = exist(aggregate, 'file') == 0;
+    if managed
+        return
+    end
+    try
+        record = strsplit(strtrim(fileread(summaryRecordFile(aggregate))), newline);
+        info = dir(aggregate);
+        managed = isscalar(info) && ~info.isdir && strcmp(record{1}, 'OptiProfiler summary.pdf aggregate') && ...
+            (isequal(record(2:end), {['sha256=', summaryHash(aggregate)]}) || ...
+            isequal(record(2:end), {sprintf('bytes=%d', info.bytes), sprintf('datenum=%.17g', info.datenum)}));
+    catch
+        managed = false;
+    end
+end
+
+function hash = summaryHash(aggregate)
+    % SHA-256 of the file, or empty where no JVM is available: the record then holds the size and
+    % the modification time.
+    hash = '';
+    try
+        if usejava('jvm')
+            fid = fopen(aggregate, 'r');
+            content = fread(fid, Inf, '*uint8');
+            fclose(fid);
+            digest = java.security.MessageDigest.getInstance('SHA-256');
+            digest.update(content);
+            hash = lower(reshape(dec2hex(typecast(digest.digest(), 'uint8'), 2)', 1, []));
+        end
+    catch
+        hash = '';
+    end
+end
+
+function recordManagedSummary(aggregate)
+    % Record the identity of the aggregate just published: its SHA-256, or its size and modification
+    % time where no hash is available. A missing record only makes the next run leave the aggregate
+    % unchanged.
+    record = summaryRecordFile(aggregate);
+    fid = -1;
+    try
+        info = dir(aggregate);
+        hash = summaryHash(aggregate);
+        fid = fopen(record, 'w');
+        assert(fid >= 0, 'OptiProfiler:SummaryRecord', 'Cannot write %s.', record);
+        if isempty(hash)
+            fprintf(fid, 'OptiProfiler summary.pdf aggregate\nbytes=%d\ndatenum=%.17g\n', info.bytes, info.datenum);
+        else
+            fprintf(fid, 'OptiProfiler summary.pdf aggregate\nsha256=%s\n', hash);
+        end
+        fclose(fid);
+    catch cause
+        if fid >= 0, fclose(fid); end
+        printOptiProfilerMessage('WARNING', sprintf('Could not record that OptiProfiler wrote %s; later runs will leave it unchanged: %s', aggregate, cause.message));
+    end
+end
+
+function record = summaryRecordFile(aggregate)
+    record = fullfile(fileparts(aggregate), '.summary.pdf.optiprofiler');
 end
 
 function cleanupSummaryStaging(folder)
