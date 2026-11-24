@@ -2349,6 +2349,20 @@ class FeaturedProblem(Problem):
        ``termination_eval`` (used internally by ``benchmark``), the
        methods ``fun``, ``cub``, and ``ceq`` will raise an error to
        terminate the optimization process.
+    3. The derivative methods ``grad``, ``hess``, ``jcub``, ``jceq``,
+       ``hcub`` and ``hceq`` return the derivatives of the callbacks of the
+       original problem with respect to the variables the solver works in.
+       A feature that changes the variables by ``x = A @ y + b``
+       (``permuted``, ``linearly_transformed``, ``custom`` with
+       ``mod_affine``) applies the chain rule at the point ``x``: ``grad``
+       is ``A.T @ grad(x)``, ``hess`` is ``A.T @ hess(x) @ A``, ``jcub`` and
+       ``jceq`` are ``J(x) @ A``, and every element of ``hcub`` and ``hceq``
+       is ``A.T @ H(x) @ A``. Every other feature leaves them as they are.
+       They are never derivatives of the observed values: noise,
+       truncation, NaN, a mesh or a custom ``mod_fun``, ``mod_cub`` or
+       ``mod_ceq`` do not enter them. They cost no evaluation and record no
+       history, and a derivative the problem does not provide stays absent
+       (empty). ``benchmark`` passes no derivative to a solver.
 
     .. note::
 
@@ -2875,7 +2889,61 @@ class FeaturedProblem(Problem):
             A, b = self._feature.modifier_affine(self._seed, self._problem)[:2]
             return self._problem.maxcv(A @ x + b)
         
-    # Note: We need to add methods `grad`, `hess`, `jcub`, and `jceq` to the FeaturedProblem class in the future.
+    # The derivatives of the original problem with respect to the variables the solver works
+    # in. A feature that changes the variables by x = A @ y + b (see the notes of the class)
+    # needs the chain rule; the inherited methods evaluated the callbacks of the original
+    # problem at the point of the solver, which is not a derivative of `fun`, `cub` or `ceq`.
+
+    def _changes_variables(self):
+        return self._feature.name in (FeatureName.PERMUTED, FeatureName.LINEARLY_TRANSFORMED) or (
+            self._feature.name == FeatureName.CUSTOM and FeatureOption.MOD_AFFINE in self._feature.options)
+
+    def _original_point(self, x, method):
+        x = _process_1d_array(x, f'The argument `x` for method `{method}` in problem must be a one-dimensional array.')
+        if x.size != self.n:
+            raise ValueError(f'The argument `x` for method `{method}` in problem must have size {self.n}.')
+        A, b = self._feature.modifier_affine(self._seed, self._problem)[:2]
+        return A, A @ x + b
+
+    def grad(self, x):
+        if not self._changes_variables():
+            return super().grad(x)
+        A, point = self._original_point(x, 'grad')
+        g = self._problem.grad(point)
+        return A.T @ g if g.size else g
+
+    def hess(self, x):
+        if not self._changes_variables():
+            return super().hess(x)
+        A, point = self._original_point(x, 'hess')
+        h = self._problem.hess(point)
+        return A.T @ h @ A if h.size else h
+
+    def jcub(self, x):
+        if not self._changes_variables():
+            return super().jcub(x)
+        A, point = self._original_point(x, 'jcub')
+        j = self._problem.jcub(point)
+        return j @ A if j.size else j
+
+    def jceq(self, x):
+        if not self._changes_variables():
+            return super().jceq(x)
+        A, point = self._original_point(x, 'jceq')
+        j = self._problem.jceq(point)
+        return j @ A if j.size else j
+
+    def hcub(self, x):
+        if not self._changes_variables():
+            return super().hcub(x)
+        A, point = self._original_point(x, 'hcub')
+        return [A.T @ h @ A if h.size else h for h in self._problem.hcub(point)]
+
+    def hceq(self, x):
+        if not self._changes_variables():
+            return super().hceq(x)
+        A, point = self._original_point(x, 'hceq')
+        return [A.T @ h @ A if h.size else h for h in self._problem.hceq(point)]
 
 def _process_1d_array(x, message):
     """

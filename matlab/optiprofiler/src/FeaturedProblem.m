@@ -57,6 +57,19 @@ classdef FeaturedProblem < Problem
 %   MAX_EVAL, the methods `fun`, `cub`, and `ceq` will raise an error
 %   to terminate the optimization process.
 %
+%   3. The derivative methods `grad`, `hess`, `jcub`, `jceq`, `hcub` and `hceq`
+%   return the derivatives of the original problem with respect to the
+%   variables the solver works in. A feature that changes the variables by
+%   x = A * y + b ('permuted', 'linearly_transformed', 'custom' with
+%   mod_affine) applies the chain rule at the point x: `grad` is A' * grad(x),
+%   `hess` is A' * hess(x) * A, `jcub` and `jceq` are J(x) * A, and every
+%   element of `hcub` and `hceq` is A' * H(x) * A. Every other feature leaves
+%   them as they are. They are never derivatives of the observed values:
+%   noise, truncation, NaN, a mesh or a custom mod_fun, mod_cub or mod_ceq do
+%   not enter them. They cost no evaluation and record no history, and a
+%   derivative the problem does not provide stays empty. `benchmark` passes no
+%   derivative to a solver.
+%
 
     properties (GetAccess = public, SetAccess = private)
 
@@ -488,8 +501,71 @@ classdef FeaturedProblem < Problem
         end
 
 
-        % Note: We need to add methods `grad`, `hess`, `jcub`, and `jceq` to the FeaturedProblem class in the future.
+        % The derivatives of the original problem with respect to the variables the solver works
+        % in. A feature that changes the variables by x = A * y + b needs the chain rule; the
+        % methods inherited from Problem evaluated the derivatives of the original problem at the
+        % point of the solver, which are not derivatives of `fun`, `cub` or `ceq`.
+        function value = grad(obj, x)
+            [A, point] = obj.originalPoint(x);
+            if isempty(A), value = grad@Problem(obj, x); return; end
+            value = obj.problem.grad(point);
+            % Problem accepts a row or a column gradient.
+            if ~isempty(value), value = A' * value(:); end
+        end
+        function value = hess(obj, x)
+            [A, point] = obj.originalPoint(x);
+            if isempty(A), value = hess@Problem(obj, x); return; end
+            value = obj.problem.hess(point);
+            if ~isempty(value), value = A' * value * A; end
+        end
+        function value = jcub(obj, x)
+            [A, point] = obj.originalPoint(x);
+            if isempty(A), value = jcub@Problem(obj, x); return; end
+            value = obj.problem.jcub(point);
+            if ~isempty(value), value = value * A; end
+        end
+        function value = jceq(obj, x)
+            [A, point] = obj.originalPoint(x);
+            if isempty(A), value = jceq@Problem(obj, x); return; end
+            value = obj.problem.jceq(point);
+            if ~isempty(value), value = value * A; end
+        end
+        function value = hcub(obj, x)
+            [A, point] = obj.originalPoint(x);
+            if isempty(A), value = hcub@Problem(obj, x); return; end
+            value = obj.problem.hcub(point);
+            for k = 1:numel(value)
+                if ~isempty(value{k}), value{k} = A' * value{k} * A; end
+            end
+        end
+        function value = hceq(obj, x)
+            [A, point] = obj.originalPoint(x);
+            if isempty(A), value = hceq@Problem(obj, x); return; end
+            value = obj.problem.hceq(point);
+            for k = 1:numel(value)
+                if ~isempty(value{k}), value{k} = A' * value{k} * A; end
+            end
+        end
 
+    end
+
+    methods (Access = private)
+        function [A, point] = originalPoint(obj, x)
+            % The matrix A and the point A * x + b of the original problem, if the feature changes
+            % the variables ('permuted', 'linearly_transformed', 'custom' with mod_affine) and x is
+            % a point of this problem. A is empty otherwise, and the method of Problem serves the
+            % call: for a feature that leaves the variables alone, or with its error for a wrong
+            % point.
+            A = [];
+            point = [];
+            name = obj.feature.name;
+            changes = ismember(name, {FeatureName.PERMUTED.value, FeatureName.LINEARLY_TRANSFORMED.value}) || ...
+                (strcmp(name, FeatureName.CUSTOM.value) && isfield(obj.feature.options, FeatureOptionKey.MOD_AFFINE.value));
+            if changes && isnumeric(x) && isreal(x) && isvector(x) && numel(x) == obj.n
+                [A, b] = obj.feature.modifier_affine(obj.seed, obj.problem);
+                point = A * x(:) + b;
+            end
+        end
     end
 
     methods (Access = protected)
