@@ -201,7 +201,13 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - normalized_scores: whether to normalize the scores of the solvers by
 %         the maximum score of the solvers. Default is true.
 %       - project_x0: whether to project the initial point to the feasible set.
-%         Default is false.
+%         Default is false. The projection is exact for bound constraints.
+%         Otherwise it is computed numerically (here by lsqr, lsqlin or
+%         fmincon, in the Python version by SciPy), to the accuracy of the
+%         routine used: for linear constraints the projected points of the
+%         two versions agree to about 1e-13, for nonlinear constraints only to
+%         about 1e-9 to 1e-8, and the runs that start from them can differ
+%         between the two versions accordingly.
 %       - run_plain: whether to run an extra experiment with the 'plain'
 %         feature. Default is false.
 %       - savepath: the path to store the results. Default is 'pwd', the
