@@ -666,7 +666,13 @@ def _benchmark(
         the maximum score of the solvers. Default is True.
     project_x0 : bool, optional
         Whether to project the initial point to the feasible set.
-        Default is False.
+        Default is False. The projection is exact for bound constraints.
+        Otherwise it is computed numerically (here by SciPy, in the MATLAB
+        version by ``lsqr``, ``lsqlin`` or ``fmincon``), to the accuracy of
+        the routine used: for linear constraints the projected points of
+        the two versions agree to about 1e-13, for nonlinear constraints
+        only to about 1e-9 to 1e-8, and the runs that start from them can
+        differ between the two versions accordingly.
     run_plain : bool, optional
         Whether to run an extra experiment with the 'plain'
         feature. Default is False.
