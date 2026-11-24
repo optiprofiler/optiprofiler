@@ -139,6 +139,19 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
         results_plibs{i_plib} = results_plib;
     end
 
+    % The new experiment uses the solver names of this call everywhere: in its folder name and
+    % figures as before, and also in its report and in the data it saves, so that a later load of
+    % it shows the same names. When they differ from the names of the loaded experiment, the record
+    % keeps the latter as `source_solver_names`: the names under which the solvers were run, through
+    % any number of renaming loads.
+    new_names = reshape(cellstr(profile_options.(ProfileOptionKey.SOLVER_NAMES.value)), 1, []);
+    for i_plib = 1:numel(results_plibs)
+        results_plibs{i_plib} = renameLoadedSolvers(results_plibs{i_plib}, new_names);
+        if isfield(results_plibs{i_plib}, 'results_plib_plain') && isstruct(results_plibs{i_plib}.results_plib_plain)
+            results_plibs{i_plib}.results_plib_plain = renameLoadedSolvers(results_plibs{i_plib}.results_plib_plain, new_names);
+        end
+    end
+
     % Recompute merit values if profile_options.merit_fun is provided.
     if isfield(profile_options, ProfileOptionKey.MERIT_FUN.value)
         merit_fun = profile_options.(ProfileOptionKey.MERIT_FUN.value);
@@ -287,6 +300,10 @@ end
 function results_plib = truncate_solvers(results_plib, solvers_to_load)
     % Truncate the loaded data by the 'solvers_to_load' field.
     results_plib.solver_names = results_plib.solver_names(solvers_to_load);
+    % The names under which the solvers were run, kept by a load that renamed them.
+    if isfield(results_plib, 'source_solver_names')
+        results_plib.source_solver_names = results_plib.source_solver_names(solvers_to_load);
+    end
     results_plib.fun_histories = results_plib.fun_histories(:, solvers_to_load, :, :);
     results_plib.maxcv_histories = results_plib.maxcv_histories(:, solvers_to_load, :, :);
     results_plib.fun_outs = results_plib.fun_outs(:, solvers_to_load, :);
@@ -430,6 +447,11 @@ function results_plib = truncate_problems(results_plib, problem_options)
     end
     if isfield(problem_options, ProblemOptionKey.EXCLUDELIST.value)
         % Judge whether the problems in the loaded data are in the exclude list.
+        excluded = {};
+        if isfield(results_plib, 'excludelist') && ~isempty(results_plib.excludelist)
+            excluded = reshape(cellstr(results_plib.excludelist), 1, []);
+        end
+        results_plib.excludelist = unique([excluded, reshape(cellstr(problem_options.(ProblemOptionKey.EXCLUDELIST.value)), 1, [])], 'stable');
         for i = 1:numel(results_plib.problem_names)
             if ismember(results_plib.problem_names{i}, problem_options.(ProblemOptionKey.EXCLUDELIST.value))
                 p_to_load(i) = false;
@@ -447,11 +469,6 @@ function results_plib = truncate_problems(results_plib, problem_options)
     results_plib.n_evals = results_plib.n_evals(p_to_load, :, :);
     results_plib.problem_names = results_plib.problem_names(p_to_load);
     results_plib.problem_types = results_plib.problem_types(p_to_load);
-        excluded = {};
-        if isfield(results_plib, 'excludelist') && ~isempty(results_plib.excludelist)
-            excluded = reshape(cellstr(results_plib.excludelist), 1, []);
-        end
-        results_plib.excludelist = unique([excluded, reshape(cellstr(problem_options.(ProblemOptionKey.EXCLUDELIST.value)), 1, [])], 'stable');
     results_plib.problem_dims = results_plib.problem_dims(p_to_load);
     results_plib.problem_mbs = results_plib.problem_mbs(p_to_load);
     results_plib.problem_mlcons = results_plib.problem_mlcons(p_to_load);
