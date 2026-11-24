@@ -201,13 +201,15 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
 
                 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
                 % It is very important to transform the solution back to the one related to the original problem. (Note that the problem we solve has the objective function f(A @ x + b). Thus, if x is the output solution, then A @ x + b is the solution of the original problem.)
-                [A, b] = featured_problem.feature.modifier_affine(featured_problem.seed, featured_problem.problem);
-                x = A * x + b;
+                % (evaluateTruth applies this transformation itself.)
                 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-                
-                % Use problem.fun and problem.maxcv to evaluate the solution since it is possible that featured_problem.fun and featured_problem.maxcv are modified.
-                fun_out(i_solver, i_run) = problem.fun(x);
-                maxcv_out(i_solver, i_run) = problem.maxcv(x);
+
+                % The values recorded for the returned point are those of the problem whose values the
+                % histories hold: the original problem, except with the 'quantized' feature and
+                % ground_truth = true, where the featured problem is the ground truth. The original problem
+                % was used in that case too, so that output-based profiles compared another objective than
+                % history-based ones.
+                [fun_out(i_solver, i_run), maxcv_out(i_solver, i_run)] = featured_problem.evaluateTruth(x);
                 % Calculate the minimum function value and the minimum constraint violation, omitting the NaN values.
                 if isempty(featured_problem.fun_hist)
                     fun_min = NaN;
