@@ -395,7 +395,7 @@ classdef FeaturedProblem < Problem
             end
         end
 
-        function cv = maxcv(obj, x)
+        function cv = maxcv(obj, x, uncounted)
             %{
             Evaluate the maximum constraint violation.
 
@@ -403,12 +403,19 @@ classdef FeaturedProblem < Problem
             ----------
             x : double, size (n,)
                 Decision variables.
+            uncounted : logical, optional
+                Whether to evaluate the featured nonlinear constraints without
+                counting the evaluation (see evaluateTruth). Default is false.
 
             Returns
             -------
             cv : double
                 Maximum constraint violation.
             %}
+
+            if nargin < 3
+                uncounted = false;
+            end
 
             % If the Feature is ``quantized'' and the option ``ground_truth'' is set to true, we should
             % use the modified constraint violation.
@@ -444,8 +451,15 @@ classdef FeaturedProblem < Problem
                     return
                 end
 
+                if uncounted
+                    [A, b] = obj.feature.modifier_affine(obj.seed, obj.problem);
+                end
                 if ~isempty(obj.cub_)
-                    cub_val = obj.cub(x, false);    % Do not record history
+                    if uncounted
+                        cub_val = obj.feature.modifier_cub(A * x + b, obj.seed, obj.problem, obj.n_eval_cub);
+                    else
+                        cub_val = obj.cub(x, false);    % Do not record history
+                    end
                     if ~isempty(cub_val)
                         cv_nonlinear = max(max(cub_val), 0);
                     else
@@ -455,7 +469,11 @@ classdef FeaturedProblem < Problem
                     cv_nonlinear = 0;
                 end
                 if ~isempty(obj.ceq_)
-                    ceq_val = obj.ceq(x, false);    % Do not record history
+                    if uncounted
+                        ceq_val = obj.feature.modifier_ceq(A * x + b, obj.seed, obj.problem, obj.n_eval_ceq);
+                    else
+                        ceq_val = obj.ceq(x, false);    % Do not record history
+                    end
                     if ~isempty(ceq_val)
                         cv_nonlinear = max(max(abs(ceq_val)), cv_nonlinear);
                     end
@@ -465,6 +483,39 @@ classdef FeaturedProblem < Problem
             else
                 % Generate the affine transformation.
                 [A, b] = obj.feature.modifier_affine(obj.seed, obj.problem);
+                cv = obj.problem.maxcv(A * x + b);
+            end
+        end
+
+        function [f, cv] = evaluateTruth(obj, x)
+            %{
+            Evaluate, at the coordinates of the solver, the values that are recorded for
+            the point a solver returns. This is not an evaluation of the oracle: nothing
+            is counted, nothing is added to the histories, and the budget does not
+            replace the values by the last ones.
+
+            With the 'quantized' feature and ``ground_truth'' true, the featured problem
+            is the ground truth, as in the histories. Otherwise the original problem is.
+
+            Parameters
+            ----------
+            x : double, size (n,)
+                Decision variables.
+
+            Returns
+            -------
+            f : double
+                Objective function value recorded for x.
+            cv : double
+                Maximum constraint violation recorded for x.
+            %}
+
+            [A, b] = obj.feature.modifier_affine(obj.seed, obj.problem);
+            if strcmp(obj.feature.name, FeatureName.QUANTIZED.value) && obj.feature.options.(FeatureOptionKey.GROUND_TRUTH.value)
+                f = obj.feature.modifier_fun(A * x + b, obj.seed, obj.problem, obj.n_eval_fun);
+                cv = obj.maxcv(x, true);
+            else
+                f = obj.problem.fun(A * x + b);
                 cv = obj.problem.maxcv(A * x + b);
             end
         end
