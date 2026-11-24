@@ -5,6 +5,7 @@ import warnings
 import matplotlib
 import numpy as np
 from matplotlib.figure import Figure
+from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 from matplotlib.ticker import FixedLocator, NullLocator
 
@@ -14,6 +15,11 @@ from .plot_options import apply_plot_options
 
 _COMPACT_LEGEND_SOLVER_THRESHOLD = 10
 _COMPACT_LEGEND_MIN_ROWS_PER_COLUMN = 10
+# A legend inside a panel takes at most this share of the width of the panel. Its text is
+# reduced for that down to the font size below; names that are still too long are reduced
+# further, as far as needed for the legend to stay inside the panel.
+_LEGEND_MAX_WIDTH = 0.65
+_LEGEND_COMFORTABLE_FONTSIZE = 7.0
 _PROFILE_LABELSIZE = 12
 _PROFILE_TICK_LABELSIZE = 11
 _HISTORY_LABELSIZE = 12
@@ -1221,6 +1227,46 @@ def _choose_legend_location(ax, default_loc, handles=None):
     return min(targets, key=lambda loc: (scores[loc], loc != default_loc))
 
 
+class _PanelLegend(Legend):
+    """
+    A legend inside a panel that fits long solver names.
+
+    The size of the panel is known only when the figure is drawn (the layout of a
+    summary depends on all its panels), so the text is fitted at that moment. A
+    legend of ordinary names is left as it is.
+    """
+
+    def draw(self, renderer):
+        self._fit_to_panel(renderer)
+        return super().draw(renderer)
+
+    def _fit_to_panel(self, renderer):
+        panel = self.axes.get_window_extent(renderer)
+        # The legend is set off from the border of the panel on each side.
+        margin = 2.0 * self.borderaxespad * renderer.points_to_pixels(self._fontsize)
+        full_width, full_height = panel.width - margin, panel.height - margin
+        if full_width <= 0 or full_height <= 0 or not self.get_texts():
+            return
+        # The frame and the handles do not shrink with the text, so the size of the legend
+        # is not proportional to the font size: a few steps settle it.
+        for _ in range(12):
+            box = self.get_window_extent(renderer)
+            if box.width <= 0 or box.height <= 0:
+                return
+            size = max(text.get_fontsize() for text in self.get_texts())
+            width_limit = full_width
+            if size > _LEGEND_COMFORTABLE_FONTSIZE:
+                width_limit = min(width_limit, _LEGEND_MAX_WIDTH * panel.width)
+            scale = min(width_limit / box.width, full_height / box.height)
+            if scale >= 1.0:
+                return
+            new_size = size * max(scale, 0.5)
+            if size > _LEGEND_COMFORTABLE_FONTSIZE:
+                new_size = max(new_size, _LEGEND_COMFORTABLE_FONTSIZE)
+            for text in self.get_texts():
+                text.set_fontsize(min(text.get_fontsize(), new_size))
+
+
 def _place_solver_legend(ax, n_solvers, default_loc='lower right', handles=None, legend_options=None):
     if handles is None:
         handles, _ = ax.get_legend_handles_labels()
@@ -1244,4 +1290,11 @@ def _place_solver_legend(ax, n_solvers, default_loc='lower right', handles=None,
         for text, label in zip(legend.get_texts(), labels):
             text.set_text(label)
         legend.set_in_layout(True)
+        if n_solvers <= _COMPACT_LEGEND_SOLVER_THRESHOLD and not any(
+                key in (legend_options or {}) for key in ('fontsize', 'prop', 'bbox_to_anchor')):
+            # Long solver names: the legend stays inside its panel (see _PanelLegend) and
+            # therefore takes no part in the layout, which it used to squeeze. A font size or
+            # an anchor given through plot_options is the choice of the user and is kept.
+            legend.__class__ = _PanelLegend
+            legend.set_in_layout(False)
     return legend
