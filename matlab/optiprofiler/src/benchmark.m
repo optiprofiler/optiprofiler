@@ -204,8 +204,14 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         the value is true if the solver is randomized, and false otherwise.
 %         Note that if `n_runs` is not specified, we will set it 5 for the
 %         randomized solvers.
-%       - solver_names: the names of the solvers. Default is the names of the
-%         function handles in `solvers`.
+%       - solver_names: the names of the solvers, all different. Default is the
+%         names of the function handles in `solvers`. With `load`, the names of
+%         the loaded experiment are the default, and other names given here
+%         rename the solvers in the whole new experiment (folder name, figures,
+%         report.txt and the saved data, so that a later load of the new
+%         experiment shows them too); the names under which the solvers were
+%         run are then listed in report.txt as source solver names and kept in
+%         the saved data as `source_solver_names`.
 %       - solver_verbose: the level of the verbosity of the solvers. `0` means
 %         no verbosity, `1` means some verbosity, and `2` means full verbosity.
 %         Default is 1.
@@ -697,12 +703,6 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
             warning("MATLAB:benchmark:summarize_log_ratio_profilesOnlyWhenTwoSolvers", "The log-ratio profiles are available only when there are exactly two solvers. We will not generate the log-ratio profiles.");
             profile_options.(ProfileOptionKey.SUMMARIZE_LOG_RATIO_PROFILES.value) = false;
         end
-    end
-
-    %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-    %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Get default options %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-    %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
         % A load runs no solver. The options that only steer the runs (the options of the feature,
         % the budget, the seed, ...) cannot be applied: say so instead of accepting them silently.
         % (Solvers given together with `load` have their own warning above.)
@@ -720,6 +720,12 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
                 && ~any(cellfun(@(x) isfield(x, 'results_plib_plain') && ~isempty(x.results_plib_plain), results_plibs))
             warning("MATLAB:benchmark:NoPlainRunInLoadedExperiment", "The option `run_plain` is true, but the loaded experiment has no run with the ""plain"" feature; the profiles use the loaded histories only.");
         end
+    end
+
+    %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Get default options %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+    %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
     % Build feature.
     feature = Feature(feature_name, feature_options);
     feature_options = feature.options;
