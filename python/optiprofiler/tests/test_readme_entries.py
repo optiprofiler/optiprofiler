@@ -35,7 +35,9 @@ def listed(readme):
     header = next(index for index, row in enumerate(rows) if row.startswith('File/Folder Name'))
     type_column, description_column = rows[header].index('Type'), rows[header].index('Description')
     names = []
-    for row in rows[header + 2:]:
+    # The table ends where the notes begin.
+    end = rows.index('# Notes') if '# Notes' in rows else len(rows)
+    for row in rows[header + 2:end]:
         name, kind = row[:type_column].strip(), row[type_column:description_column].strip()
         if kind in ('File', 'Folder'):
             names.append(name)
@@ -91,3 +93,36 @@ def test_readme_lists_profiles_that_end_before_the_last_tolerance(tmp_path, libr
     assert (experiment / 'perf_out.pdf').is_file()
     assert not (experiment / 'detailed_profiles' / 'perf_output-based' / 'perf_out_2.pdf').exists()
     assert sorted(listed(experiment / 'README.txt')) == existing(experiment)
+
+
+def table_and_notes(readme):
+    """The lines of the table of a README file (from its header on) and the lines of its notes."""
+    rows = readme.read_text().splitlines()
+    header = next(index for index, row in enumerate(rows) if row.startswith('File/Folder Name'))
+    end = rows.index('# Notes') if '# Notes' in rows else len(rows)
+    return rows[header:end], rows[end:]
+
+
+def test_notes_follow_the_table(tmp_path, monkeypatch, library):
+    # The quantized feature and a load each add a remark to a README, while files are still being
+    # written: the remark goes below the table, and every line of the table belongs to a row.
+    options = dict(n_jobs=1, max_tol_order=1, draw_hist_plots='none', silent=True)
+    benchmark([stay, half], plibs=['readme_library'], custom_problem_libs_path=library, max_eval_factor=2,
+              feature_name='quantized', savepath=str(tmp_path), **options)
+    experiment = next((tmp_path / 'out').iterdir())
+    monkeypatch.chdir(tmp_path)
+    benchmark(None, load='latest', benchmark_id='out', savepath=str(tmp_path / 'loaded'), **options)
+    loaded = next((tmp_path / 'loaded' / 'out').iterdir())
+    for folder, remark in ((experiment, 'Quantized truth'), (loaded, 'Loaded experiment')):
+        noted = []
+        for readme in (folder / 'README.txt', folder / 'test_log' / 'README.txt'):
+            table, notes = table_and_notes(readme)
+            type_column, description_column = table[0].index('Type'), table[0].index('Description')
+            for row in table[2:]:
+                if row.strip():
+                    assert row[type_column:description_column].strip() in ('File', 'Folder', ''), row
+                    assert row[type_column - 2:type_column].strip() == '' and row[description_column - 2:description_column].strip() == '', row
+            assert not any(remark in row for row in table)
+            noted.append(any(remark in row for row in notes))
+            assert sorted(listed(readme)) == existing(readme.parent)
+        assert any(noted)

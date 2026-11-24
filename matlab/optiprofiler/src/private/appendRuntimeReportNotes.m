@@ -28,7 +28,8 @@ function appendRuntimeReportNotes(results, feature, is_load, report, readme)
         return;
     end
     fprintf(fid,'\n## %s\n\n%s\n',heading,note);
-    addToReadme(readme,heading,note);
+    % The table of the README lists files and folders only: the remark goes below it.
+    addNoteToReadme(readme,heading,note);
 end
 
 function [clipped,nonfinite]=countDisplayEntries(values)

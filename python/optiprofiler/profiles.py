@@ -32,7 +32,7 @@ from matplotlib.ticker import MaxNLocator, FuncFormatter
 from .opclasses import Feature, Problem, FeaturedProblem
 from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
-from .profile_utils import check_validity_problem_options, check_validity_profile_options, check_post_load_profile_options, get_default_problem_options, get_default_profile_options, compute_merit_values, create_stamp, merge_pdfs_with_pypdf, write_report, process_results, init_readme, add_to_readme, compute_scores, _custom_problem_library_dir
+from .profile_utils import check_validity_problem_options, check_validity_profile_options, check_post_load_profile_options, get_default_problem_options, get_default_profile_options, compute_merit_values, create_stamp, merge_pdfs_with_pypdf, write_report, process_results, init_readme, add_to_readme, add_note_to_readme, compute_scores, _custom_problem_library_dir
 from .profile_utils import _mask_invalid_merits, _get_feature_name_from_stamp
 from .plotting import draw_hist, set_profile_context, format_float_scientific_latex, draw_profiles, summary_legend_extra_width, latex_escape_text, format_profile_text
 
@@ -78,9 +78,10 @@ def _append_quantized_truth_note(feature, is_load, results_plibs, path_report, p
                 f"ground_truth={str(truth).lower()}; the returned point is unchanged.")
     else:
         return
-    for path in (path_report, path_readme):
-        with open(path, 'a', encoding='utf-8') as stream:
-            stream.write('\n' + note + '\n')
+    with open(path_report, 'a', encoding='utf-8') as stream:
+        stream.write('\n' + note + '\n')
+    # The table of the README lists files and folders only: the remark goes below it.
+    add_note_to_readme(path_readme, note)
 
 
 def _close_logging_resources(resources):
