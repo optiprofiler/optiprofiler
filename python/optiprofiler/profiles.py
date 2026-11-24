@@ -745,20 +745,30 @@ def _benchmark(
        previous experiment and draws profiles using the provided options.
        Available options in this mode are:
 
-       - *Profile and plot options*: ``benchmark_id``, ``solver_names``,
-         ``feature_stamp``, ``errorbar_type``, ``savepath``,
-         ``max_tol_order``, ``merit_fun``, ``run_plain``, ``score_only``,
-         ``summarize_performance_profiles``,
+       - *Profile and plot options*: ``n_jobs``, ``benchmark_id``,
+         ``solver_names``, ``feature_stamp``, ``errorbar_type``,
+         ``hist_aggregation``, ``savepath``, ``max_tol_order``,
+         ``merit_fun``, ``run_plain``, ``score_only``,
+         ``draw_hist_plots``, ``summarize_performance_profiles``,
          ``summarize_data_profiles``,
          ``summarize_log_ratio_profiles``,
          ``summarize_output_based_profiles``, ``silent``, ``semilogx``,
          ``normalized_scores``, ``score_weight_fun``, ``score_fun``,
          ``solvers_to_load``, ``line_colors``, ``line_styles``,
-         ``line_widths``, ``bar_colors``.
-       - *Feature options*: none.
+         ``line_widths``, ``bar_colors`` and the six options for the axis
+         labels.
+       - *Feature options*: none (``feature_name`` only names the feature).
        - *Problem options*: ``plibs``, ``ptype``, ``mindim``, ``maxdim``,
          ``minb``, ``maxb``, ``minlcon``, ``maxlcon``, ``minnlcon``,
-         ``maxnlcon``, ``mincon``, ``maxcon``, ``excludelist``.
+         ``maxnlcon``, ``mincon``, ``maxcon``, ``problem_names``,
+         ``excludelist``. They select among the saved problems.
+
+       A load runs no solver. Solvers given together with ``load``, the
+       options of a feature (``n_runs`` among them), ``seed``,
+       ``solver_isrand``, ``project_x0``, ``max_eval_factor``,
+       ``solver_verbose`` and ``custom_problem_libs_path`` cannot be
+       applied: a warning names those that are given, and the results are
+       those of the loaded experiment.
 
     4. More information about OptiProfiler can be found at
        https://www.optprof.com.
@@ -909,6 +919,24 @@ def _benchmark(
     feature_label = feature.name
     if is_load and 'feature_name' not in options_user and isinstance(results_plibs[0].get('feature_stamp'), str):
         feature_label = _get_feature_name_from_stamp(results_plibs[0]['feature_stamp']) or feature_label
+    if is_load:
+        # A load runs no solver. The arguments that only steer the runs (the solvers, the
+        # options of the feature, the budget, the seed, ...) cannot be applied: say so
+        # instead of accepting them silently.
+        run_only = {option.value for option in FeatureOption} | {
+            ProfileOption.SEED.value, ProfileOption.SOLVER_ISRAND.value, ProfileOption.PROJECT_X0.value,
+            ProfileOption.MAX_EVAL_FACTOR.value, ProfileOption.SOLVER_VERBOSE.value,
+            ProblemOption.CUSTOM_PROBLEM_LIBS_PATH.value}
+        unused = [name for name in map(str, options_user) if name.lower() in run_only]
+        if solvers is not None:
+            unused.insert(0, 'solvers')
+        if unused:
+            print_log_message('WARNING', 'A load runs no solver, so the following arguments are not applied: '
+                              + ', '.join(unused) + '. The results are those of the loaded experiment.')
+        if profile_options.get(ProfileOption.RUN_PLAIN, False) and not any(
+                results_plib.get('results_plib_plain') for results_plib in results_plibs):
+            print_log_message('WARNING', 'The option run_plain is true, but the loaded experiment has no run with the '
+                              '"plain" feature; the profiles use the loaded histories only.')
     
     # Set default values for the unspecified options.
     problem_options = get_default_problem_options(problem_options)

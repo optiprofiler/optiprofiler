@@ -453,18 +453,26 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %   4. If the `load` option is provided, we will use the provided options to
 %      select data from the specified experiment for plotting the profiles.
 %      Available options are:
-%      - Options for profiles and plots: `benchmark_id`, `solver_names`,
-%        `feature_stamp`, `errorbar_type`, `savepath`, `max_tol_order`,
-%        `merit_fun`, `run_plain`, `score_only`,
+%      - Options for profiles and plots: `n_jobs`, `benchmark_id`,
+%        `solver_names`, `feature_stamp`, `errorbar_type`,
+%        `hist_aggregation`, `savepath`, `max_tol_order`, `merit_fun`,
+%        `run_plain`, `score_only`, `draw_hist_plots`,
 %        `summarize_performance_profiles`, `summarize_data_profiles`,
 %        `summarize_log_ratio_profiles`, `summarize_output_based_profiles`,
 %        `silent`, `semilogx`, `normalized_scores`, `score_weight_fun`,
 %        `score_fun`, `solvers_to_load`, `line_colors`, `line_styles`,
-%        `line_widths`, `bar_colors`.
-%      - Options for features: none.
+%        `line_widths`, `bar_colors` and the six options for the axis labels.
+%      - Options for features: none (`feature_name` only names the feature).
 %      - Options for problems: `plibs`, `ptype`, `mindim`, `maxdim`, `minb`,
 %        `maxb`, `minlcon`, `maxlcon`, `minnlcon`, `maxnlcon`, `mincon`,
-%        `maxcon`, `excludelist`.
+%        `maxcon`, `problem_names`, `excludelist`. They select among the
+%        saved problems.
+%
+%      A load runs no solver. Solvers given together with `load`, the options
+%      of a feature (`n_runs` among them), `seed`, `solver_isrand`,
+%      `project_x0`, `max_eval_factor` and `solver_verbose` cannot be applied:
+%      a warning names those that are given, and the results are those of the
+%      loaded experiment.
 %
 %   5. More information about OptiProfiler can be found on our website:
 %
@@ -695,6 +703,23 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Get default options %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+        % A load runs no solver. The options that only steer the runs (the options of the feature,
+        % the budget, the seed, ...) cannot be applied: say so instead of accepting them silently.
+        % (Solvers given together with `load` have their own warning above.)
+        if exist('options_user', 'var')
+            run_only = [cellfun(@(x) x.value, num2cell(enumeration('FeatureOptionKey')), 'UniformOutput', false); ...
+                {ProfileOptionKey.SEED.value; ProfileOptionKey.SOLVER_ISRAND.value; ProfileOptionKey.PROJECT_X0.value; ...
+                ProfileOptionKey.MAX_EVAL_FACTOR.value; ProfileOptionKey.SOLVER_VERBOSE.value}];
+            given = fieldnames(options_user);
+            unused = given(ismember(lower(given), run_only));
+            if ~isempty(unused)
+                warning("MATLAB:benchmark:OptionsNotAppliedByLoad", "A load runs no solver, so the following options are not applied: %s. The results are those of the loaded experiment.", strjoin(reshape(unused, 1, []), ', '));
+            end
+        end
+        if isfield(profile_options, ProfileOptionKey.RUN_PLAIN.value) && profile_options.(ProfileOptionKey.RUN_PLAIN.value) ...
+                && ~any(cellfun(@(x) isfield(x, 'results_plib_plain') && ~isempty(x.results_plib_plain), results_plibs))
+            warning("MATLAB:benchmark:NoPlainRunInLoadedExperiment", "The option `run_plain` is true, but the loaded experiment has no run with the ""plain"" feature; the profiles use the loaded histories only.");
+        end
     % Build feature.
     feature = Feature(feature_name, feature_options);
     feature_options = feature.options;
