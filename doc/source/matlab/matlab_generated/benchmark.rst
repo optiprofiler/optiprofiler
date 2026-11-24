@@ -88,7 +88,7 @@ Options should be specified in a struct. The following are the available fields 
 
   - **load**: loading the stored data from a completed experiment and draw profiles. It can be either ``'latest'`` or a time stamp of an experiment in the format of 'yyyyMMdd_HHmmss', optionally followed by a collision suffix such as '_001'. No default.
 
-  - **max_eval_factor**: the factor multiplied to each problem's dimension to get the maximum number of evaluations for each problem. Default is ``500``.
+  - **max_eval_factor**: the factor multiplied to each problem's dimension to get the maximum number of evaluations for each problem. Default is ``500``. Only the evaluations within this budget are recorded and used by the profiles. Reaching the budget does not stop a solver: a further evaluation returns the last value obtained within the budget. A solver that still evaluates after two times the budget is stopped by an error raised from the objective or constraint function. Unless the solver handles that error and returns a point, the run then has no output of its own: its history stands, and the initial point is used as its output, as an output-based penalty. ``test_log/report.txt`` lists the runs stopped in this way apart from the runs in which the solver failed by itself.
 
   - **max_tol_order**: the maximum order of the tolerance. In any profile (performance profiles, data profiles, and log-ratio profiles), we need to set a group of 'tolerances' to define the convergence test of the solvers. (Details can be found in the references.) We will set the tolerances as ``10^(-1:-1:-max_tol_order)``. Default is ``10``.
 
@@ -106,13 +106,13 @@ Options should be specified in a struct. The following are the available fields 
             +\infty, & \text{if } v(x) > v_2,
         \end{cases}
 
-    where :math:`v_1 = \min(0.01,\; 10^{-10} \max(1, v_0))`, :math:`v_2 = \max(0.1,\; 2v_0)`, and :math:`v_0` is the initial maximum constraint violation. NaN objective or constraint values are invalid evaluations, even if a custom merit returns a finite value. Runs with undefined initial values are not declared passing. Otherwise, if :math:`\varphi(x_0) = +\infty`, the existing degenerate-test convention accepts valid evaluations. Both cases are listed in ``test_log/report.txt``.
+    where :math:`v_1 = \min(0.01,\; 10^{-10} \max(1, v_0))`, :math:`v_2 = \max(0.1,\; 2v_0)`, and :math:`v_0` is the initial maximum constraint violation. NaN objective or constraint values are invalid evaluations, even if a custom merit returns a finite value. Runs with undefined initial values are not declared passing. Otherwise, if :math:`\varphi(x_0) = +\infty`, the existing degenerate-test convention accepts valid evaluations. Both cases are listed in ``test_log/report.txt``. In output-based profiles, an output obtained without any evaluation counts as one evaluation.
 
   - **n_jobs**: the number of parallel jobs to run the test. Default is a conservative number of workers, chosen as about half of the available workers (at least 2 when more than one worker is available).
   
   - **normalized_scores**: whether to normalize the scores of the solvers by the maximum score of the solvers. Default is ``true``.
 
-  - **project_x0**: whether to project the initial point to the feasible set. Default is ``false``.
+  - **project_x0**: whether to project the initial point to the feasible set. Default is ``false``. The projection is exact for bound constraints. Otherwise it is computed numerically (here by ``lsqr``, ``lsqlin`` or ``fmincon``, in the Python version by SciPy), to the accuracy of the routine used: for linear constraints the projected points of the two versions agree to about 1e-13, for nonlinear constraints only to about 1e-9 to 1e-8, and the runs that start from them can differ between the two versions accordingly.
 
   - **run_plain**: whether to run an extra experiment with the ``'plain'`` feature. Default is ``false``.
 
@@ -128,7 +128,7 @@ Options should be specified in a struct. The following are the available fields 
 
   - **score_only**: whether to only calculate the scores of the solvers without drawing the profiles and saving the data. Default is ``false``.
 
-  - **score_weight_fun**: the weight function to calculate the scores of the solvers in the performance and data profiles. It should be a function handle representing a nonnegative function in R^+. Default is ``1``.
+  - **score_weight_fun**: the weight function to calculate the scores of the solvers in the performance and data profiles. It should be a function handle representing a nonnegative function in R^+. The score of a profile is the integral of the profile times this function over the plotted range of the x-axis, in the plotted coordinate (the logarithmic one with ``semilogx``). The function is evaluated at many points at once and must accept an array; a negative value is an error. A constant weight is integrated exactly. Any other weight is integrated on each interval where the profile is constant by a composite Simpson rule, refined until its estimated relative error is below 1e-10, with at most 4096 panels per interval (a jump of the weight inside an interval then leaves an error of at most the jump times the length of a panel). Default is ``1``.
 
   - **seed**: the seed of the random number generator. Default is ``0``.
 
@@ -138,7 +138,7 @@ Options should be specified in a struct. The following are the available fields 
 
   - **solver_isrand**: whether the solvers are randomized or not. It is a logical array of the same length as the number of solvers, where the value is true if the solver is randomized, and false otherwise. Default is all false. Note that if ``n_runs`` is not specified, we will set it 5 for the randomized solvers.
 
-  - **solver_names**: the names of the solvers. Default is the names of the function handles in **solvers**.
+  - **solver_names**: the names of the solvers, all different. Default is the names of the function handles in **solvers**. With ``load``, the names of the loaded experiment are the default, and other names given here rename the solvers in the whole new experiment (folder name, figures, ``report.txt`` and the saved data, so that a later load of the new experiment shows them too); the names under which the solvers were run are then listed in ``report.txt`` as source solver names and kept in the saved data as ``source_solver_names``.
 
   - **solver_verbose**: the level of the verbosity of the solvers. ``0`` means no verbosity, ``1`` means some verbosity, and ``2`` means full verbosity. Default is ``1``.
 
@@ -206,7 +206,7 @@ Options should be specified in a struct. The following are the available fields 
 
   - **unrelaxable_nonlinear_constraints**: whether the nonlinear constraints are unrelaxable or not in the ``'unrelaxable_constraints'`` feature. Default is ``false``.
 
-  - **mesh_size**: the size of the mesh in the ``'quantized'`` feature. Default is ``1e-3``.
+  - **mesh_size**: the size of the mesh in the ``'quantized'`` feature. Each coordinate of a point is moved to the nearest multiple of the mesh size; a coordinate half way between two of them goes to the one farther from zero, as in Python. Default is ``1e-3``.
 
   - **mesh_type**: the type of the mesh in the ``'quantized'`` feature. It should be either ``'absolute'`` or ``'relative'``. Default is ``'absolute'``.
 
@@ -330,11 +330,13 @@ You may also pass an instance of the class Problem by the option
 
   4. If the ``load`` option is provided, we will use the provided options to select data from the specified experiment for plotting the profiles. Available options are:
 
-    - *Options for profiles and plots*: ``benchmark_id``, ``solver_names``, ``feature_stamp``, ``errorbar_type``, ``savepath``, ``max_tol_order``, ``merit_fun``, ``run_plain``, ``score_only``, ``summarize_performance_profiles``, ``summarize_data_profiles``, ``summarize_log_ratio_profiles``, ``summarize_output_based_profiles``, ``silent``, ``semilogx``, ``normalized_scores``, ``score_weight_fun``, ``score_fun``, ``solvers_to_load``, ``line_colors``, ``line_styles``, ``line_widths``, ``bar_colors``.
+    - *Options for profiles and plots*: ``n_jobs``, ``benchmark_id``, ``solver_names``, ``feature_stamp``, ``errorbar_type``, ``hist_aggregation``, ``savepath``, ``max_tol_order``, ``merit_fun``, ``run_plain``, ``score_only``, ``draw_hist_plots``, ``summarize_performance_profiles``, ``summarize_data_profiles``, ``summarize_log_ratio_profiles``, ``summarize_output_based_profiles``, ``silent``, ``semilogx``, ``normalized_scores``, ``score_weight_fun``, ``score_fun``, ``solvers_to_load``, ``line_colors``, ``line_styles``, ``line_widths``, ``bar_colors`` and the six options for the axis labels.
 
-    - *Options for features*: none.
+    - *Options for features*: none (``feature_name`` only names the feature).
 
-    - *Options for problems*: ``plibs``, ``ptype``, ``mindim``, ``maxdim``, ``minb``, ``maxb``, ``minlcon``, ``maxlcon``, ``minnlcon``, ``maxnlcon``, ``mincon``, ``maxcon``, ``excludelist``.
+    - *Options for problems*: ``plibs``, ``ptype``, ``mindim``, ``maxdim``, ``minb``, ``maxb``, ``minlcon``, ``maxlcon``, ``minnlcon``, ``maxnlcon``, ``mincon``, ``maxcon``, ``problem_names``, ``excludelist``. They select among the saved problems.
+
+    A load runs no solver. Solvers given together with ``load``, the options of a feature (``n_runs`` among them), ``seed``, ``solver_isrand``, ``project_x0``, ``max_eval_factor`` and ``solver_verbose`` cannot be applied: a warning names those that are given, and the results are those of the loaded experiment.
 
 -----------------------------------------------------------------------------
 
