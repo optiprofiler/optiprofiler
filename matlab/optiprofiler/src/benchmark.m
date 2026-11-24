@@ -1060,6 +1060,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
 
     % Reserve output exclusively, including when replotting a saved experiment.
     if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
+        path_out_existed = isfolder(path_out);
         [stamp, time_stamp] = reserveExperimentDirectory(path_out, solver_names, problem_options, feature_stamp, time_stamp);
     else
         stamp = createStamp(solver_names, problem_options, feature_stamp, time_stamp, path_out);
@@ -1374,6 +1375,8 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         % We will solve all the problems from all the problem libraries that user specified in the `problem_options`.
         plibs = problem_options.(ProblemOptionKey.PLIBS.value);
         results_plibs = cell(1, numel(plibs));
+        % The number of problems that the libraries select; an experiment without any is not kept.
+        total_selected = 0;
         if ~isempty(eval_report), eval_report.startNumerical(); end
         for i_plib = 1:numel(plibs)
             plib = plibs{i_plib};
@@ -1406,7 +1409,8 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
 
             % Solve all the problems from the current problem library with the specified options and
             % get the computation results.
-            results_plib = solveAllProblems(solvers, library, feature, problem_options, profile_options, true, path_hist_plots_plib, eval_report, 'primary', primary_plan, feature_context);
+            [results_plib, n_selected] = solveAllProblems(solvers, library, feature, problem_options, profile_options, true, path_hist_plots_plib, eval_report, 'primary', primary_plan, feature_context);
+            total_selected = total_selected + n_selected;
 
             % If there are no problems selected or solved, skip the rest of the code, print a message,
             % and continue to the next library.
@@ -1497,13 +1501,29 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         results_plibs = results_plibs(~cellfun('isempty', results_plibs));
         % If results_plibs is empty, we will directly return.
         if isempty(results_plibs)
-            if ~profile_options.(ProfileOptionKey.SILENT.value)
-                fprintf('\n');
-                printOptiProfilerMessage('INFO', 'No problems are selected or solved from any problem library.');
+            % There is nothing to draw or to score, and the scores returned are zeros. Say so also
+            % when `silent` is true: this is a warning, not progress information.
+            if total_selected == 0
+                warning("MATLAB:benchmark:NoProblemSelected", "No problem is selected from any problem library by the given options, so no solver is run, no profile is drawn and the scores returned are zeros. Please check the options that select problems.");
+            else
+                warning("MATLAB:benchmark:NoProblemSolved", "No problem from any problem library was solved successfully, so no profile is drawn and the scores returned are zeros.");
             end
             % Close the diary before returning.
             if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
                 diary off;
+                if total_selected == 0
+                    % An experiment without problems has nothing to keep: do not leave its folder
+                    % behind, nor the folder of the benchmark if this call created it.
+                    if ~isempty(eval_report), eval_report.forgetOutputDirectory(); end
+                    try
+                        rmdir(path_stamp, 's');
+                        if ~path_out_existed
+                            % Without 's', a folder that is not empty stays.
+                            [~, ~] = rmdir(path_out);
+                        end
+                    catch
+                    end
+                end
             end
             return;
         end

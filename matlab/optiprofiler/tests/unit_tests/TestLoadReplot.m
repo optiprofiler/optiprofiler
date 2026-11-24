@@ -311,9 +311,10 @@ classdef TestLoadReplot < matlab.unittest.TestCase
             % information, as in Python. Warnings stay: see
             % scoreOnlyWithExplicitDrawingWarns.
             TestLoadReplot.makeExperiment(pwd, 'bench', 2, 1);
-            routes = {{'score_only', true}, {'score_only', true, 'problem_names', {'NONE'}}, {}};
+            % (A load that selects no problem warns whatever `silent` says: see TestEmptySelection.)
+            routes = {{'score_only', true}, {}};
             notes = {'Loading data from the directory', 'Loaded experiment successfully.', ...
-                'No problem is selected to load', 'Since the option "score_only" is true, we will not draw', ...
+                'Since the option "score_only" is true, we will not draw', ...
                 'Since the option "load" is provided'};
             for silent = [true, false]
                 printed = '';
