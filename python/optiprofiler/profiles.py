@@ -33,7 +33,7 @@ from .loader import load_results, save_results_to_h5, save_options
 from .profile_utils import (check_validity_problem_options, check_validity_profile_options,
                             check_post_load_profile_options, get_default_problem_options,
                             get_default_profile_options, create_stamp, merge_pdfs_with_pypdf,
-                            write_report, init_readme, add_to_readme, _get_default_feature_stamp)
+                            write_report, init_readme, add_to_readme, add_note_to_readme, _get_default_feature_stamp)
 from .scoring import (compute_merit_values, process_results, compute_scores,
                       compute_convergence_work, _mask_invalid_merits, apply_reference_targets,
                       reference_target)
@@ -118,9 +118,10 @@ def _append_quantized_truth_note(feature, is_load, path_report, path_readme):
             lines.append(f"Quantized truth{label}: {'featured' if truth else 'original'}, "
                          f"ground_truth={str(truth).lower()}; the returned point is unchanged.")
         note = '\n'.join(lines)
-    for path in (path_report, path_readme):
-        with open(path, 'a', encoding='utf-8') as stream:
-            stream.write('\n' + note + '\n')
+    with open(path_report, 'a', encoding='utf-8') as stream:
+        stream.write('\n' + note + '\n')
+    # In the README the note goes below the table of files, never into it.
+    add_note_to_readme(path_readme, note)
 
 
 _ABORT_LISTENER_TIMEOUT = 5.0
