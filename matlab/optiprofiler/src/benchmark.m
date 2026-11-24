@@ -159,7 +159,9 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - normalized_scores: whether to normalize the scores of the solvers by
 %         the maximum score of the solvers. Default is true.
 %       - project_x0: whether to project the initial point to the feasible set.
-%         Default is false.
+%         Default is false. The projection is exact for bound constraints.
+%         Otherwise it is computed numerically, by lsqr, lsqlin or fmincon, to
+%         the accuracy of the routine used.
 %       - run_plain: whether to run an extra experiment with the 'plain'
 %         feature. Default is false.
 %       - savepath: the path to store the results. Default is 'pwd', the
@@ -309,8 +311,10 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - unrelaxable_nonlinear_constraints: whether the nonlinear constraints
 %         are unrelaxable or not in the 'unrelaxable_constraints' feature.
 %         Default is false.
-%       - mesh_size: the size of the mesh in the 'quantized' feature. Default
-%         is 1e-3.
+%       - mesh_size: the size of the mesh in the 'quantized' feature. Each
+%         coordinate of a point is moved to the nearest multiple of the mesh
+%         size; a coordinate half way between two of them goes to the one
+%         farther from zero. Default is 1e-3.
 %       - mesh_type: the type of the mesh in the 'quantized' feature. It should
 %         be either 'absolute' or 'relative'. Default is 'absolute'.
 %       - ground_truth: whether the featured problem is the ground truth or not
