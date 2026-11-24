@@ -1,7 +1,8 @@
-function results = solveAllProblems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots)
+function [results, n_selected] = solveAllProblems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots)
 %SOLVEALLPROBLEMS solves all problems in plib satisfying problem_options using solvers in the solvers and stores the computing results.
 
     results = struct();
+    n_selected = 0;
 
     % Get satisfied problem names.
     option_select = problem_options;
@@ -47,6 +48,8 @@ function results = solveAllProblems(solvers, plib, feature, problem_options, pro
     catch
     end
 
+    % The number of problems that the options select from the library.
+    n_selected = numel(problem_names);
     if isempty(problem_names)
         if ~profile_options.(ProfileOptionKey.SILENT.value)
             fprintf('\n');
