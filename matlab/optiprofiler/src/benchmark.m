@@ -725,7 +725,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
     patchesGuard = applyMatlabPatches();  %#ok<NASGU>
     % Restore the caller's diary, the root defaults set below and the path
     % entries of the problem libraries resolved here, on return and on error.
-    sessionGuard = sessionStateGuard();  %#ok<NASGU>
+    [sessionGuard, early_log] = sessionStateGuard();  %#ok<ASGLU>
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Process the input arguments. %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1137,7 +1137,8 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         % The diary is process-global and holds log.txt open on Windows.
         % sessionGuard closes it on errors too, so completed archives can be
         % removed even when scoring, report writing, or figure export fails.
-        diary(log_file);
+        % The log file starts with what was printed before it existed (see sessionStateGuard).
+        startExperimentLog(log_file, early_log);
         addToReadme(path_readme_log, 'log.txt', 'File, the log file of the current experiment, recording printed information from MATLAB command window.');
     end
 
