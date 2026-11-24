@@ -3195,6 +3195,8 @@ class FeaturedProblem(Problem):
         self._real_n_eval_fun = 0
         self._real_n_eval_cub = 0
         self._real_n_eval_ceq = 0
+        # Whether an evaluation was refused at two times the maximum number of evaluations.
+        self._evaluation_limit_reached = False
 
         # Modify the problem according to the feature.
         self._x0 = self._runtime.modifier_x0(self._seed, self._problem)
@@ -3876,6 +3878,8 @@ def _begin_featured_query(owner, channel):
         label = {'fun': 'objective function',
                  'cub': 'nonlinear inequality constraint',
                  'ceq': 'nonlinear equality constraint'}[channel]
+        # `benchmark` reports a run that ends this way apart from the failures of a solver.
+        owner._evaluation_limit_reached = True
         raise StopIteration(f'The number of the {label} evaluations has reached '
                             f'{2 * owner._max_eval} (two times the maximum function evaluations).')
     setattr(owner, real_count, getattr(owner, real_count) + 1)
