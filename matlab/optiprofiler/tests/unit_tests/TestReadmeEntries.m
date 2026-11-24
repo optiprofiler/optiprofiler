@@ -50,7 +50,10 @@ classdef TestReadmeEntries < matlab.unittest.TestCase
             type_column = strfind(rows{header}, 'Type');
             description_column = strfind(rows{header}, 'Description');
             names = {};
-            for i = header + 2:numel(rows)
+            % The table ends where the notes begin.
+            last = find(strcmp(rows, '# Notes'), 1) - 1;
+            if isempty(last), last = numel(rows); end
+            for i = header + 2:last
                 row = rows{i};
                 row(end + 1:description_column) = ' ';
                 name = strtrim(row(1:type_column - 1));
@@ -85,6 +88,42 @@ classdef TestReadmeEntries < matlab.unittest.TestCase
         end
     end
     methods (Test)
+        function notesFollowTheTable(testCase)
+            % The quantized feature and a load each add a remark to the README of the experiment. The
+            % remark goes below the table, under "# Notes", and every row of the table names its type.
+            options = testCase.library();
+            options.draw_hist_plots = 'none';
+            options.feature_name = 'quantized';
+            options.savepath = fullfile(testCase.WorkDir, 'first');
+            benchmark({@TestReadmeEntries.stay, @TestReadmeEntries.halve}, options);
+            cd(options.savepath);
+            benchmark(struct('load', 'latest', 'benchmark_id', 'out', 'n_jobs', 1, 'max_tol_order', 1, ...
+                'draw_hist_plots', 'none', 'silent', true, 'savepath', fullfile(testCase.WorkDir, 'second')));
+            cd(testCase.WorkDir);
+            roots = {fullfile(testCase.WorkDir, 'first', 'out'), fullfile(testCase.WorkDir, 'second', 'out')};
+            remarks = {'Quantized truth', 'Saved truth channels'};
+            for i = 1:numel(roots)
+                saved = dir(roots{i});
+                saved = saved(~ismember({saved.name}, {'.', '..'}) & [saved.isdir]);
+                testCase.assertNumElements(saved, 1);
+                experiment = fullfile(saved.folder, saved.name);
+                rows = strsplit(fileread(fullfile(experiment, 'README.txt')), newline);
+                header = find(startsWith(rows, 'File/Folder Name'), 1);
+                notes = find(strcmp(rows, '# Notes'), 1);
+                testCase.assertNotEmpty(notes);
+                type_column = strfind(rows{header}, 'Type');
+                description_column = strfind(rows{header}, 'Description');
+                for j = header + 2:notes - 1
+                    row = rows{j};
+                    if isempty(strtrim(row)), continue; end
+                    row(end + 1:description_column) = ' ';
+                    testCase.verifyTrue(ismember(strtrim(row(type_column:description_column - 1)), {'File', 'Folder', ''}), row);
+                    testCase.verifyEmpty(strfind(row, remarks{i}), row);
+                end
+                testCase.verifyTrue(any(contains(rows(notes:end), remarks{i})));
+                testCase.verifyEqual(TestReadmeEntries.listed(fullfile(experiment, 'README.txt')), TestReadmeEntries.existing(experiment));
+            end
+        end
         function readmeFilesListWhatExists(testCase)
             options = testCase.library();
             modes = {'none', 'sequential'};
