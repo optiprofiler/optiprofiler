@@ -56,7 +56,9 @@ were replaced by the initial point as an output-based penalty. A solver
 that never stops by itself is such a case: the budget ``max_eval_factor * n``
 does not end a run (later evaluations return the last value within the budget
 and are not recorded), and an error raised at twice the budget does. The file
-``test_log/log.txt`` contains the messages printed during the run.
+``test_log/log.txt`` contains the messages printed during the run, including
+those printed before the folder of the experiment was created (the checks of the
+options, the description of a loaded experiment).
 
 If history plots are enabled, each problem library has a subfolder under
 ``history_plots``. The top-level ``PROBLEM.pdf`` files keep the combined view

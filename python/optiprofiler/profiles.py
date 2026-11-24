@@ -30,7 +30,7 @@ from matplotlib.backends import backend_pdf
 from matplotlib.ticker import MaxNLocator, FuncFormatter
 
 from .opclasses import Feature, Problem, FeaturedProblem
-from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix
+from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
 from .profile_utils import check_validity_problem_options, check_validity_profile_options, check_post_load_profile_options, get_default_problem_options, get_default_profile_options, compute_merit_values, create_stamp, merge_pdfs_with_pypdf, write_report, process_results, init_readme, add_to_readme, compute_scores, _custom_problem_library_dir
 from .profile_utils import _mask_invalid_merits, _get_feature_name_from_stamp
@@ -1064,6 +1064,9 @@ def _benchmark(
 
         # Set up the logger to log the information in a file.
         log_file = path_log / 'log.txt'
+        # The log file starts with what was printed before it existed (the checks of the
+        # options, the information about a loaded experiment).
+        write_printed_log_messages(log_file)
         log_queue, listener = setup_main_process_logging(log_file=log_file, level=logging.INFO)
         logging_resources['log_queue'] = log_queue
         logging_resources['listener'] = listener
@@ -1965,11 +1968,12 @@ def benchmark(
     """Run :func:`_benchmark` and always release its logging resources."""
     logging_resources = {}
     try:
-        return _benchmark(
-            solvers,
-            _logging_resources=logging_resources,
-            **kwargs,
-        )
+        with record_printed_log_messages():
+            return _benchmark(
+                solvers,
+                _logging_resources=logging_resources,
+                **kwargs,
+            )
     finally:
         _close_logging_resources(logging_resources)
 

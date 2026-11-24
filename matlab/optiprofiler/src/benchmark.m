@@ -540,6 +540,10 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
     % unaffected environments). The guard MUST be a local variable so
     % that its onCleanup destructor fires when this function returns.
     patchesGuard = applyMatlabPatches();  %#ok<NASGU>
+    % What is printed before the folder of the experiment exists (the checks of the options with
+    % their warnings, the information about a loaded experiment) belongs to its log file as well:
+    % it is recorded in a temporary diary, which startExperimentLog moves to the top of log.txt.
+    [earlyLog, early_log] = earlyLogGuard();  %#ok<ASGLU>
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Process the input arguments. %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -878,7 +882,8 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
             end
         end
         log_file = fullfile(path_log, 'log.txt');
-        diary(log_file);
+        % The log file starts with what was printed before it existed (see earlyLogGuard).
+        startExperimentLog(log_file, early_log);
         addToReadme(path_readme_log, 'log.txt', 'File, the log file of the current experiment, recording printed information from MATLAB command window.');
     end
 
