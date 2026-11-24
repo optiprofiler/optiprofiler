@@ -1,4 +1,6 @@
 """Tests for the plotting module."""
+import io
+
 import matplotlib
 matplotlib.use('Agg')
 
@@ -200,7 +202,8 @@ class TestLatexEscapeText:
             fig, ax = plt.subplots()
             ax.plot([0, 1], [0, 1], label=latex_escape_text(r'solver_b#1%'))
             ax.legend()
-            fig.canvas.draw()
+            # As the profiles are drawn: a raster canvas also needs dvipng on some Matplotlib versions.
+            fig.savefig(io.BytesIO(), format='pdf')
             plt.close(fig)
 
 
