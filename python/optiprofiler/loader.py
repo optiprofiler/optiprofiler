@@ -80,6 +80,8 @@ def truncate_solvers(results_plib: Dict[str, Any], solvers_to_load: List[int]) -
         results_plib['solver_abnormal_terminations'] = results_plib['solver_abnormal_terminations'][:, solvers_to_load, :]
     if 'solver_output_fallbacks' in results_plib:
         results_plib['solver_output_fallbacks'] = results_plib['solver_output_fallbacks'][:, solvers_to_load, :]
+    if 'solver_evaluation_limit_stops' in results_plib:
+        results_plib['solver_evaluation_limit_stops'] = results_plib['solver_evaluation_limit_stops'][:, solvers_to_load, :]
     
     return results_plib
 
@@ -239,6 +241,8 @@ def truncate_problems(results_plib: Dict[str, Any], problem_options: Dict[str, A
         results_plib['solver_abnormal_terminations'] = results_plib['solver_abnormal_terminations'][p_to_load, :, :]
     if 'solver_output_fallbacks' in results_plib:
         results_plib['solver_output_fallbacks'] = results_plib['solver_output_fallbacks'][p_to_load, :, :]
+    if 'solver_evaluation_limit_stops' in results_plib:
+        results_plib['solver_evaluation_limit_stops'] = results_plib['solver_evaluation_limit_stops'][p_to_load, :, :]
     
     return results_plib
 
