@@ -1273,6 +1273,12 @@ class EvalReport:
                     if count >= _MAX_ARTIFACTS:
                         return
 
+    def forget_output_directory(self):
+        """The experiment keeps no folder (nothing was selected): there are no artifacts to describe."""
+        self._output_dir = None
+        self.document['artifact_root'] = None
+        self.document.pop('artifact_root_reason', None)
+
     def _harvest(self):
         if self._output_dir is None:
             return

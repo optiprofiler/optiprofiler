@@ -745,9 +745,11 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
 
     # Check whether there is any problem to load
     if problem_nums == 0:
+        # A warning, also when `silent` is true: the caller gets no scores and no new experiment.
         if not silent:
             print()
-            print_log_message('INFO', 'No problem is selected to load by the given options. Please check your options and try again.')
+        print_log_message('WARNING', 'No problem is selected to load by the given options, so no profile is drawn and '
+                          'no experiment is written. Please check your options and try again.')
         return [], profile_options
     
     # Backfill the unspecified problem-selection options from the saved
