@@ -13,6 +13,11 @@ function writeReport(profile_options, results_plibs, path_report, path_readme_lo
         fprintf(fid, "## Summary of the experiment\n\n");
         solver_names = results_plibs{1}.solver_names;
         fprintf(fid, "Solver names:            %s\n", strjoin(solver_names, ', '));
+        % After a load that renamed the solvers: the names under which they were run.
+        if isfield(results_plibs{1}, 'source_solver_names') && ~isempty(results_plibs{1}.source_solver_names) ...
+                && ~isequal(reshape(cellstr(results_plibs{1}.source_solver_names), 1, []), reshape(cellstr(solver_names), 1, []))
+        fprintf(fid, "Source solver names:     %s\n", strjoin(reshape(cellstr(results_plibs{1}.source_solver_names), 1, []), ', '));
+        end
         fprintf(fid, "Problem types:           %s\n", results_plibs{1}.ptype);
         fprintf(fid, "Problem mindim:          %d\n", results_plibs{1}.mindim);
         fprintf(fid, "Problem maxdim:          %d\n", results_plibs{1}.maxdim);
