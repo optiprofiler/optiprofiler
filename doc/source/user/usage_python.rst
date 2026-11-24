@@ -60,7 +60,10 @@ a solver that returns the initial point itself is not such a run. The same holds
 for a solver that never stops by itself: the budget ``max_eval_factor * n`` does
 not end a run (later evaluations return the last value within the budget and
 are not recorded), and an error raised at twice the budget does. The file
-``test_log/log.txt`` contains the messages printed during the run.
+``test_log/log.txt`` contains the messages that OptiProfiler prints during the
+run, including those printed before the folder of the experiment was created
+(the checks of the options, the description of a loaded experiment). What a
+solver prints by itself (see ``solver_verbose``) appears on the screen only.
 
 If history plots are enabled, each problem library has a subfolder under
 ``history_plots``. The top-level ``PROBLEM.pdf`` files keep the combined view

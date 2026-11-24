@@ -28,7 +28,7 @@ from .opclasses import Feature, Problem, FeaturedProblem, _check_problem_constra
 from .plib_config import _resolve_plib_options
 from .problem_libraries import _copy_problem_library_options, _normalize_selected_problem_names, load_problem_library, resolve_problem_library
 from .problem_libraries import _initialize_problem_library_worker, _problem_library_worker_package
-from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix
+from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
 from .profile_utils import (check_validity_problem_options, check_validity_profile_options,
                             check_post_load_profile_options, get_default_problem_options,
@@ -1369,6 +1369,9 @@ def _benchmark(
     # Save the options and record the log. A score_only run has the same
     # console logging (also for workers), without a log file.
     log_file = None if profile_options[ProfileOption.SCORE_ONLY] else path_log / 'log.txt'
+    # The log file starts with what was printed before it existed (the checks of the
+    # options, the information about a loaded experiment).
+    write_printed_log_messages(log_file)
     log_queue, listener = setup_main_process_logging(log_file=log_file, level=logging.INFO)
     logging_resources['log_queue'] = log_queue
     logging_resources['listener'] = listener
@@ -2547,12 +2550,13 @@ def benchmark(
         from .eval_report import EvalReport
         report = EvalReport(report_path, kwargs)
     try:
-        result = _benchmark(
-            solvers,
-            _logging_resources=logging_resources,
-            **({'_eval_report': report} if report is not None else {}),
-            **kwargs,
-        )
+        with record_printed_log_messages():
+            result = _benchmark(
+                solvers,
+                _logging_resources=logging_resources,
+                **({'_eval_report': report} if report is not None else {}),
+                **kwargs,
+            )
         # Stop the log listener thread before the report harvests artifacts:
         # the receipt of test_log/log.txt must describe the flushed final file,
         # not one the listener is still writing (a stale 0-byte receipt was

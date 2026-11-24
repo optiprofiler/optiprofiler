@@ -1,4 +1,5 @@
 import logging
+from contextlib import contextmanager
 from logging.handlers import QueueListener, QueueHandler
 import os
 import platform
@@ -233,6 +234,69 @@ def format_log_message(level: str, message: object, line_width: int = DEFAULT_LO
     )
 
 
+class _PrintedLogMessages:
+    """
+    The messages that `print_log_message` prints during one call of `benchmark`.
+
+    These messages do not pass through the logger: most of them are printed
+    before the folder of the experiment, and with it the log file, exists (the
+    checks of the options, the information about a loaded experiment). They are
+    kept until the log file is opened, written at its top, and from then on
+    appended to it as they are printed, so that the file records what the screen
+    showed.
+    """
+
+    def __init__(self):
+        self.pending = []
+        self.log_file = None
+
+    def add(self, formatted):
+        if self.log_file is None:
+            self.pending.append(formatted)
+        else:
+            self._write([formatted])
+
+    def open_log_file(self, log_file):
+        self.log_file = log_file
+        self._write(self.pending)
+        self.pending = []
+
+    def _write(self, messages):
+        if not messages:
+            return
+        try:
+            with open(self.log_file, 'a', encoding='utf-8') as fid:
+                fid.write(''.join(message + '\n' for message in messages))
+        except OSError:
+            # The screen has shown the messages; a log file that cannot be written must
+            # not stop the experiment.
+            pass
+
+
+_printed_log_messages = None
+
+
+@contextmanager
+def record_printed_log_messages():
+    """
+    Keep the messages printed by `print_log_message` for the log file of the experiment.
+    """
+    global _printed_log_messages
+    previous, _printed_log_messages = _printed_log_messages, _PrintedLogMessages()
+    try:
+        yield
+    finally:
+        _printed_log_messages = previous
+
+
+def write_printed_log_messages(log_file) -> None:
+    """
+    Write the messages printed so far to the log file, and send the later ones there too.
+    """
+    if _printed_log_messages is not None and log_file is not None:
+        _printed_log_messages.open_log_file(log_file)
+
+
 def print_log_message(level: str, message: object, line_width: int = DEFAULT_LOG_LINE_WIDTH) -> None:
     """
     Print an OptiProfiler-formatted log message.
@@ -240,6 +304,8 @@ def print_log_message(level: str, message: object, line_width: int = DEFAULT_LOG
     formatted = format_log_message(level, message, line_width)
     if formatted:
         print(formatted)
+        if _printed_log_messages is not None:
+            _printed_log_messages.add(formatted)
 
 
 def shorten_log_message(message: object, max_length: int = 180) -> str:
