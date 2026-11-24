@@ -88,6 +88,9 @@ def truncate_solvers(results_plib: Dict[str, Any], solvers_to_load: List[int]) -
     
     # Truncate solver-related fields
     results_plib['solver_names'] = [results_plib['solver_names'][i] for i in solvers_to_load]
+    # The names under which the solvers were run, kept by a load that renamed them.
+    if 'source_solver_names' in results_plib:
+        results_plib['source_solver_names'] = [results_plib['source_solver_names'][i] for i in solvers_to_load]
     results_plib['fun_histories'] = results_plib['fun_histories'][:, solvers_to_load, :, :]
     results_plib['maxcv_histories'] = results_plib['maxcv_histories'][:, solvers_to_load, :, :]
     results_plib['fun_outs'] = results_plib['fun_outs'][:, solvers_to_load, :]
@@ -350,6 +353,24 @@ def recompute_merits(results_plib: Dict[str, Any], merit_fun: Callable) -> Dict[
         raise ValueError(f"The merit function provided in the options is not valid: {str(e)}")
     
     return results_plib
+
+
+def _rename_loaded_solvers(results_plibs, solver_names):
+    """Give the loaded records the solver names of the load.
+
+    When the names differ from those of the loaded experiment, the record keeps the
+    latter as ``source_solver_names``: the names under which the solvers were run,
+    through any number of renaming loads.
+    """
+    solver_names = [str(name) for name in solver_names]
+    for results_plib in results_plibs:
+        for record in (results_plib, results_plib.get('results_plib_plain')):
+            if not isinstance(record, dict) or 'solver_names' not in record:
+                continue
+            saved_names = [str(name) for name in record['solver_names']]
+            if saved_names != solver_names and len(saved_names) == len(solver_names):
+                record.setdefault('source_solver_names', saved_names)
+                record['solver_names'] = list(solver_names)
 
 
 def _inferred_max_eval_factor(results_plib: Dict[str, Any]) -> float:
@@ -655,6 +676,11 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
     # A library left without any selected problem is not part of the loaded
     # selection; if none is left, the empty selection is handled below.
     results_plibs = [results_plib for results_plib in results_plibs if len(results_plib['problem_names']) > 0]
+
+    # The new experiment uses the solver names of this call everywhere: in its folder
+    # name and figures as before, and also in its report and in the archive it saves,
+    # so that a later load of it shows the same names.
+    _rename_loaded_solvers(results_plibs, profile_options[ProfileOption.SOLVER_NAMES.value])
     
     # Resolve the effective load-time merit once for every cached quantity:
     # histories, outputs, initial values and the optional plain baseline.

@@ -1126,6 +1126,9 @@ class EvalReport:
                                                  {'feature_stamp': result.get('feature_stamp')}),
                             'feature_pipeline': projected,
                             'solver_names': _safe(result.get('solver_names')),
+                            # Present after a load that renamed the solvers.
+                            **({'source_solver_names': _safe(result.get('source_solver_names'))}
+                               if result.get('source_solver_names') else {}),
                             'library_options': _safe(result.get('plib_options')),
                             'scope': 'retained_result_after_load_filtering_not_complete_original_configuration'}
                 if metadata not in retained:
