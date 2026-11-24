@@ -53,6 +53,14 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
         if ~isempty(solvers) && numel(profile_options.(ProfileOptionKey.SOLVER_NAMES.value)) ~= 0 && numel(profile_options.(ProfileOptionKey.SOLVER_NAMES.value)) ~= numel(solvers)
             error("MATLAB:checkValidityProfileOptions:solver_namesAndsolversLengthNotSame", "The number of elements in the option `solver_names` must equal the number of solvers.");
         end
+        % Two solvers with one name cannot be told apart in the legends, in the report or in the
+        % saved data.
+        given_names = reshape(profile_options.(ProfileOptionKey.SOLVER_NAMES.value), 1, []);
+        [~, first] = unique(given_names, 'stable');
+        repeated = unique(given_names(setdiff(1:numel(given_names), first)), 'stable');
+        if ~isempty(repeated)
+            error("MATLAB:checkValidityProfileOptions:solver_namesNotUnique", "The option `solver_names` must give each solver a different name, but the following names are given more than once: %s.", strjoin(reshape(repeated, 1, []), ', '));
+        end
         if numel(profile_options.(ProfileOptionKey.SOLVER_NAMES.value)) == 0 && ~isempty(solvers)
             profile_options.(ProfileOptionKey.SOLVER_NAMES.value) = cellfun(@(s) func2str(s), solvers, 'UniformOutput', false);
         end
