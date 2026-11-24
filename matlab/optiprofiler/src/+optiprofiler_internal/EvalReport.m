@@ -245,6 +245,16 @@ classdef EvalReport < handle
             end
         end
 
+        function forgetOutputDirectory(self)
+            % The experiment keeps no folder (nothing was selected): there are no artifacts to describe.
+            self.outputDirectory = '';
+            self.outputIdentity = '';
+            self.document.artifact_root = optiprofiler_internal.EvalReport.null();
+            if isfield(self.document, 'artifact_root_reason')
+                self.document = rmfield(self.document, 'artifact_root_reason');
+            end
+        end
+
         function startNumerical(self)
             % The solvers start. An error before this point is not a numerical
             % failure, and a load runs no solver.

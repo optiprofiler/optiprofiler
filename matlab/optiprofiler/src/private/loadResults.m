@@ -221,10 +221,8 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
 
     % Check whether there is any problem to load.
     if problem_nums == 0
-        if ~silent
-            fprintf('\n');
-            printOptiProfilerMessage('INFO', 'No problem is selected to load by the given options. Please check your options and try again.');
-        end
+        % A warning, also when `silent` is true: the caller gets no scores and no new experiment.
+        warning("MATLAB:loadResults:NoProblemSelected", "No problem is selected to load by the given options, so no profile is drawn and no experiment is written. Please check your options and try again.");
         results_plibs = {};
         return;
     end

@@ -1,7 +1,9 @@
-function results = solveAllProblems(solvers, library, feature, problem_options, profile_options, is_plot, path_hist_plots, eval_report, role, experiment_plan, feature_context)
+function [results, n_selected] = solveAllProblems(solvers, library, feature, problem_options, profile_options, is_plot, path_hist_plots, eval_report, role, experiment_plan, feature_context)
 %SOLVEALLPROBLEMS solves all problems from a resolved problem library.
+%   N_SELECTED is the number of problems that the options select from the library.
 
     results = struct();
+    n_selected = 0;
     plib = library.name;
     if nargin < 8, eval_report = []; end
     if nargin < 9, role = 'primary'; end
@@ -64,6 +66,7 @@ function results = solveAllProblems(solvers, library, feature, problem_options, 
         provider.locked_revision = lockedProblemLibraryRevision(plib);
         eval_report.selection(plib, problem_names, role, provider);
     end
+    n_selected = numel(problem_names);
     if isempty(problem_names)
         if ~profile_options.(ProfileOptionKey.SILENT.value)
             fprintf('\n');
