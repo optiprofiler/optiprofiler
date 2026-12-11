@@ -91,6 +91,12 @@ Readers for archives and configuration files written by OptiProfiler 1.x
     LegacyEnumValue
     LegacyConfigurationError
 
+Bundled problem library
+-----------------------
+
+The selection and loading functions of the bundled S2MPJ library, which
+``benchmark`` calls for ``plibs=['s2mpj']`` (the default).
+
 .. currentmodule:: optiprofiler.problem_libs.s2mpj
 
 .. autosummary::
