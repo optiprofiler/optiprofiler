@@ -6,6 +6,11 @@ function library = registerProblemLibrary(registration)
 %   LOAD_FUNCTION. Optional fields are API_VERSION, ROLE,
 %   COLLECT_INFO_FUNCTION, CHECK_AVAILABLE_FUNCTION, and PLATFORMS.
 %
+%   Registering the same metadata again returns the registered library. A name
+%   that is registered with different metadata must be removed with
+%   unregisterProblemLibrary first. Bundled libraries such as s2mpj cannot be
+%   registered.
+%
 %   The registry stores locations and canonical function names. OptiProfiler
 %   therefore does not require an optional library to live inside its own
 %   source tree. The environment variable
