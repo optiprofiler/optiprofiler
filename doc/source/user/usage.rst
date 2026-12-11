@@ -175,6 +175,8 @@ The saved experiment is searched for in the current working directory joined wit
 Reusable features, replay, and retained results
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+*This section is a reference for reusing features and saved settings; skip it on a first reading.*
+
 A ``Feature`` is a reusable specification, not an experiment or a random-stream
 checkpoint. Its effective stages contain only feature-local options. For example:
 
