@@ -180,6 +180,8 @@ set ``n_jobs`` explicitly, for example ``n_jobs=1`` for sequential runs.
 Composing features
 ^^^^^^^^^^^^^^^^^^
 
+*This section and the next are a reference for combining features; skip them on a first reading.*
+
 Several features can be applied in order by joining their names with ``+``. (In this section and the next, the
 calls use the solvers of :ref:`Example 1 <py_example1>` and, in a script, belong under
 ``if __name__ == '__main__':`` as there.)
