@@ -162,6 +162,9 @@ usual. As in the other examples, the call goes under ``if __name__ == '__main__'
 
     solver_scores, profile_scores, curves = benchmark(
         [bfgs, powell, nelder_mead],
+        ptype='u',
+        mindim=2,
+        maxdim=5,
         feature_name='noisy',
         noise_mode='deterministic',
         noise_map='chebyshev',
