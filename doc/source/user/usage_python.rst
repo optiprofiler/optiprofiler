@@ -15,36 +15,62 @@ Examples
 Example 1: first example to try out
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Let us first try to benchmark two callable optimization solvers **solver1** and **solver2** on the default test suite.
-(Note that each **solver** must accept signatures mentioned in the `Cautions` part of the :func:`~optiprofiler.benchmark` function according to the type of problems you want to solve.)
-
-To do this, run:
+Let us compare two solvers of SciPy, BFGS and Powell, on the default test suite. A solver is a callable that
+receives the problem and returns the point it found; for unconstrained problems it is called as
+``solver(fun, x0)``. The signatures for bound-constrained, linearly and nonlinearly constrained problems are
+listed under the parameter ``solvers`` of :func:`~optiprofiler.benchmark`. Save the following script as
+``example1.py`` and run ``python example1.py``:
 
 .. code-block:: python
 
+    from scipy.optimize import minimize
     from optiprofiler import benchmark
 
-    scores = benchmark([solver1, solver2])
+    def bfgs(fun, x0):
+        return minimize(fun, x0, method='BFGS').x
 
-This will benchmark the two solvers under the default test setting, which means ``'plain'`` feature (see :class:`~optiprofiler.Feature`) and unconstrained problems from the default problem library whose dimension is smaller or equal to 2. It will also return the scores of the two solvers based on the profiles.
+    def powell(fun, x0):
+        return minimize(fun, x0, method='Powell').x
 
-There will be a new folder named ``out`` in the current working directory, which contains a subfolder with all the detailed results. The subfolder is named after the solvers, the problem selection, the feature and the time of the experiment, here ``solver1_solver2_u_1_2_plain_<timestamp>``.
+    if __name__ == '__main__':
+        solver_scores, profile_scores, curves = benchmark([bfgs, powell])
+        print(solver_scores)
 
-.. figure:: images/py_subfolder_structure.png
-   :width: 80%
-   :align: center
-   :alt: Structure of the subfolder of the experiment
+The ``if __name__ == '__main__':`` guard is required: by default the problems are solved in parallel by worker
+processes, and each of them imports the script again (see :ref:`py_callable_picklability`). The examples below
+call ``benchmark`` in the same way.
 
-   Figure 1: Screenshot of the subfolder containing detailed results of the benchmarking run.
+This benchmarks the two solvers under the default test setting, which means the ``'plain'`` feature (see
+:class:`~optiprofiler.Feature`) and the unconstrained problems of the default problem library (S2MPJ) whose
+dimension is at most 2 (42 problems). It takes one or two minutes on a laptop. ``benchmark`` returns three values: the score of each solver
+(``solver_scores``, between 0 and 1, where the best solver has 1), the scores of every profile
+(``profile_scores``) and the curves of the profiles (``curves``); see the Returns section of
+:func:`~optiprofiler.benchmark`. While it runs, it prints its progress, and at the end the scores and the paths of
+the files it wrote.
 
-Additionally, a PDF file named ``summary_<stamp>.pdf`` is generated in the experiment directory, summarizing all the performance profiles and data profiles.
+There will be a new folder named ``out`` in the current working directory, which contains a subfolder with all the detailed results. The subfolder is named after the solvers, the problem selection, the feature and the time of the experiment, here ``bfgs_powell_u_1_2_plain_<timestamp>``:
+
+.. code-block:: text
+
+    out/bfgs_powell_u_1_2_plain_<timestamp>/
+        README.txt                    what each file and folder contains
+        summary_bfgs_powell_u_1_2_plain_<timestamp>.pdf
+        perf_hist.pdf, perf_out.pdf, data_hist.pdf, data_out.pdf,
+        log-ratio_hist.pdf, log-ratio_out.pdf
+                                      one page per tolerance for each kind of profile
+        detailed_profiles/            the same profiles, one PDF file per page
+        history_plots/                the histories of every problem (see below)
+        test_log/                     report.txt, log.txt, the saved data and options,
+                                      and a copy of the script
+
+The PDF file ``summary_<stamp>.pdf`` in the experiment directory summarizes all the performance profiles and data profiles.
 
 .. figure:: images/py_summary_pdf.jpg
    :width: 90%
    :align: center
    :alt: Summary PDF preview
 
-   Figure 2: Screenshot of the summary PDF file summarizing all the performance profiles and data profiles.
+   Figure 1: The summary PDF file of this example, with the performance and data profiles of every tolerance.
 
 The subfolder ``test_log`` contains diagnostic files for the experiment. In
 particular, ``test_log/report.txt`` records selected problem names, timing
@@ -78,32 +104,64 @@ subfolders contain the corresponding single-view PDFs. The merged
 Example 2: one step further by adding options
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-You can also add options to the benchmark function. For example, if you want to benchmark three solvers **solver1**, **solver2**, and **solver3** on the test suite with the ``'noisy'`` feature and all the unconstrained and bound-constrained problems with dimension between 6 and 10 from the default problem set, you can run:
+You can also add options to the benchmark function. For example, to compare three solvers (the two of
+:ref:`Example 1 <py_example1>` and SciPy's Nelder–Mead) with the ``'noisy'`` feature on the unconstrained problems of
+dimension 2 to 5 of the default problem library, with three runs of each problem, save and run:
 
 .. code-block:: python
 
+    from scipy.optimize import minimize
     from optiprofiler import benchmark
 
-    scores = benchmark(
-        [solver1, solver2, solver3],
-        ptype='ub',
-        mindim=6,
-        maxdim=10,
-        feature_name='noisy',
-    )
+    def bfgs(fun, x0):
+        return minimize(fun, x0, method='BFGS').x
 
-This will create the corresponding subfolder of ``out``, whose name now ends with the stamp of the feature and the time (``..._noisy_0.001_mixed_gaussian_<timestamp>``), and files as in :ref:`Example 1 <py_example1>`. More details on the options can be found in the :func:`~optiprofiler.benchmark` function documentation.
+    def powell(fun, x0):
+        return minimize(fun, x0, method='Powell').x
+
+    def nelder_mead(fun, x0):
+        return minimize(fun, x0, method='Nelder-Mead').x
+
+    if __name__ == '__main__':
+        solver_scores, profile_scores, curves = benchmark(
+            [bfgs, powell, nelder_mead],
+            ptype='u',
+            mindim=2,
+            maxdim=5,
+            feature_name='noisy',
+            n_runs=3,
+        )
+        print(solver_scores)
+
+The ``'noisy'`` feature adds random noise (Gaussian, of level 1e-3 by default; see ``noise_level``, ``noise_type``
+and ``distribution``) to the function values that the solvers receive, while the profiles are computed from the
+values without noise. Each problem is solved ``n_runs`` times with different noise (the default for ``'noisy'`` is
+5), and the profiles show the mean over the runs with a band. This takes several minutes. It creates the corresponding
+subfolder of ``out``, whose name now ends with the stamp of the feature and the time
+(``bfgs_powell_nelder_mead_u_2_5_noisy_0.001_mixed_gaussian_<timestamp>``), and files as in
+:ref:`Example 1 <py_example1>`. More details on the options can be found in the :func:`~optiprofiler.benchmark`
+function documentation. The problem types are ``'u'`` (unconstrained), ``'b'`` (bound constraints), ``'l'``
+(linear constraints) and ``'n'`` (nonlinear constraints); for ``ptype='ub'``, for example, the solvers must also
+accept the bound-constrained signature ``solver(fun, x0, xl, xu)``.
+
+.. note::
+
+    A few problems of S2MPJ are much more expensive to evaluate in Python than the others: ``SPECAN``,
+    ``FBRAIN3LS``, ``FBRAIN2LS``, ``VESUVIALS``, ``VESUVIOLS`` and ``VESUVIOULS`` (dimension 4 to 9) each take a
+    tenth of a second or more per function evaluation, so a selection that includes them can take hours with
+    solvers that use their whole budget. While you try things out, leave them out with, for example,
+    ``excludelist=['SPECAN', 'FBRAIN3LS', 'FBRAIN2LS', 'VESUVIALS', 'VESUVIOLS', 'VESUVIOULS']``.
 
 For the deterministic noisy variant from Moré and Wild's benchmarking model,
 set ``noise_mode='deterministic'``. If ``n_runs`` is not provided, OptiProfiler
 uses one run for this deterministic feature unless ``solver_isrand`` marks at
 least one solver as randomized, in which case OptiProfiler uses five runs as
-usual.
+usual. As in the other examples, the call goes under ``if __name__ == '__main__':``:
 
 .. code-block:: python
 
-    scores = benchmark(
-        [solver1, solver2, solver3],
+    solver_scores, profile_scores, curves = benchmark(
+        [bfgs, powell, nelder_mead],
         feature_name='noisy',
         noise_mode='deterministic',
         noise_map='chebyshev',
@@ -118,7 +176,9 @@ set ``n_jobs`` explicitly, for example ``n_jobs=1`` for sequential runs.
 Composing features
 ^^^^^^^^^^^^^^^^^^
 
-Several features can be applied in order by joining their names with ``+``.
+Several features can be applied in order by joining their names with ``+``. (In this section and the next, the
+calls use the solvers of :ref:`Example 1 <py_example1>` and, in a script, belong under
+``if __name__ == '__main__':`` as there.)
 The first name is applied to the original problem first: ``'noisy+truncated'``
 adds noise to every objective value and then truncates the noisy value to
 ``significant_digits`` digits, whereas ``'truncated+noisy'`` truncates first and
@@ -127,8 +187,8 @@ adds noise afterwards. Any number of stages is allowed, names may repeat, and
 
 .. code-block:: python
 
-    scores = benchmark(
-        [solver1, solver2],
+    solver_scores, profile_scores, curves = benchmark(
+        [bfgs, powell],
         feature_name='perturbed_x0+noisy+truncated',
         perturbation_level=1e-2,
         noise_level=1e-4,
@@ -266,8 +326,8 @@ may be omitted, and ``'plain'`` entries are identities.
 
 .. code-block:: python
 
-    scores, profile_scores, curves = benchmark(
-        [solver1, solver2],
+    solver_scores, profile_scores, curves = benchmark(
+        [bfgs, powell],
         n_runs=3,
         feature=[
             {'name': 'noisy', 'options': {'distribution': 'uniform', 'noise_level': 1e-2}},
@@ -277,7 +337,7 @@ may be omitted, and ``'plain'`` entries are identities.
     )
 
     # The same experiment as feature_name='noisy', noise_level=1e-2:
-    scores, _, _ = benchmark([solver1, solver2], feature={'name': 'noisy', 'options': {'noise_level': 1e-2}})
+    solver_scores, _, _ = benchmark([bfgs, powell], feature={'name': 'noisy', 'options': {'noise_level': 1e-2}})
 
 The rules are:
 
@@ -403,8 +463,11 @@ the saved file. A flat 1.x file without feature identity requires an explicit
 
     from optiprofiler import benchmark, load_benchmark_options
 
-    options = load_benchmark_options("test_log/options_refined.pkl")
-    scores, _, _ = benchmark(solvers, **options, silent=True)
+    if __name__ == '__main__':
+        # The options of the experiment of Example 2, run again with its solvers.
+        folder = 'out/bfgs_powell_nelder_mead_u_2_5_noisy_0.001_mixed_gaussian_<timestamp>'
+        options = load_benchmark_options(folder + '/test_log/options_refined.pkl')
+        solver_scores, _, _ = benchmark([bfgs, powell, nelder_mead], **options, silent=True)
 
 ``optiprofiler.legacy_compat`` retains the historical object decoder and
 ``import_legacy_feature`` for separately saved 1.x Features. Only load pickle
@@ -455,15 +518,21 @@ OptiProfiler provides a practically useful option named ``load``. This option al
 
     from optiprofiler import benchmark
 
-    scores = benchmark(
-        load='latest',
-        solvers_to_load=[0, 2],
-        ptype='u',
-        mindim=7,
-        maxdim=9,
-    )
+    if __name__ == '__main__':
+        solver_scores, profile_scores, curves = benchmark(
+            load='latest',
+            solvers_to_load=[0, 1],
+            mindim=3,
+            maxdim=4,
+        )
 
-This will directly draw the profiles for the **solver1** and **solver3** with the ``'noisy'`` feature and all the unconstrained problems with dimension between 7 and 9 selected from the previous run. The results will also be saved under the current directory, in a new subfolder named in the same way with the new timestamp.
+This will directly draw the profiles of **bfgs** and **powell** (the solvers 0 and 1 of the saved experiment, in this
+order) with the ``'noisy'`` feature, for the problems of dimension 3 and 4 of the previous run, without running any
+solver. Instead of ``'latest'``, ``load`` also accepts the time stamp of an experiment, which is the name of the
+file ``test_log/time_stamp_<stamp>.txt`` in its folder. The results of a load are saved in a new subfolder of the
+current directory (``benchmark_id`` is ``'.'`` for a load), named in the same way with the new time stamp, here
+``bfgs_powell_u_3_4_noisy_0.001_mixed_gaussian_<timestamp>``. By default a load draws the history plots of the
+selected problems again (``draw_hist_plots='sequential'``); pass ``draw_hist_plots='none'`` to skip them.
 
 A load runs no solver, so it cannot be combined with ``problem``, which runs the solvers on one problem; the combination is rejected before any solver runs or any experiment output is created.
 
@@ -474,17 +543,23 @@ The saved experiment is searched for in the current working directory joined wit
 Example 4: testing parametrized solvers
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-If you want to benchmark a solver with one variable parameter, you can define callables by looping over the parameter values. For example, if **solver** accepts the signature ``solver(fun, x0, para)``, and you want to benchmark it with the parameter ``para`` taking values from 1 to 3, you can run:
+If you want to benchmark a solver with one variable parameter, you can define callables by looping over the parameter values. For example, if **solver** accepts the signature ``solver(fun, x0, para)`` (here Nelder–Mead started from an initial simplex whose edges have the length ``0.1 * para``), and you want to benchmark it with the parameter ``para`` taking values from 1 to 3, you can run:
 
 .. code-block:: python
 
     from functools import partial
+    import numpy as np
+    from scipy.optimize import minimize
     from optiprofiler import benchmark
+
+    def solver(fun, x0, para):
+        simplex = np.vstack([x0, x0 + 0.1 * para * np.eye(len(x0))])
+        return minimize(fun, x0, method='Nelder-Mead', options={'initial_simplex': simplex}).x
 
     solvers = [partial(solver, para=i) for i in range(1, 4)]
     solver_names = [f'solver{i}' for i in range(1, 4)]
     if __name__ == '__main__':
-        scores = benchmark(solvers, solver_names=solver_names)
+        solver_scores, profile_scores, curves = benchmark(solvers, solver_names=solver_names)
 
 .. note::
 
@@ -500,7 +575,7 @@ Example 5: customizing the test suite
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 OptiProfiler allows you to customize the test suite by creating your own feature and loading your own problem library.
-For example, if you want to create a new feature that adds noise to the objective function and perturbs the initial guess at the same time, you can try the following:
+For example, if you want to create a new feature that adds noise to the objective function and perturbs the initial guess at the same time, you can try the following (with the solvers ``bfgs`` and ``powell`` of :ref:`Example 1 <py_example1>`):
 
 .. code-block:: python
 
@@ -512,12 +587,13 @@ For example, if you want to create a new feature that adds noise to the objectiv
     def mod_x0(rand_stream, problem):
         return problem.x0 + 1e-3 * rand_stream.standard_normal(problem.n)
 
-    scores = benchmark(
-        [solver1, solver2],
-        feature_name='custom',
-        mod_fun=mod_fun,
-        mod_x0=mod_x0,
-    )
+    if __name__ == '__main__':
+        solver_scores, profile_scores, curves = benchmark(
+            [bfgs, powell],
+            feature_name='custom',
+            mod_fun=mod_fun,
+            mod_x0=mod_x0,
+        )
 
 .. note::
 
@@ -535,8 +611,8 @@ which it can be used as follows:
 
 .. code-block:: python
 
-    scores = benchmark(
-        [solver1, solver2],
+    solver_scores, profile_scores, curves = benchmark(
+        [bfgs, powell],
         plibs=['s2mpj', 'myproblems'],
     )
 
@@ -555,8 +631,8 @@ For example, using two hypothetical installable plugins:
 
 .. code-block:: python
 
-    scores = benchmark(
-        [solver1, solver2],
+    solver_scores, profile_scores, curves = benchmark(
+        [bfgs, powell],
         plibs=['myproblems', 'otherproblems'],
         plib_options={
             'myproblems': {
@@ -627,6 +703,7 @@ and `NonlinearConstraint <https://docs.scipy.org/doc/scipy/reference/generated/s
 
     import numpy as np
     from scipy.optimize import Bounds, LinearConstraint, NonlinearConstraint, minimize
+    from optiprofiler import benchmark
 
     def scipy_cobyqa_wrapper(fun, x0, xl, xu, aub, bub, aeq, beq, cub, ceq,
                              maxfev=200):
@@ -676,18 +753,19 @@ COBYQA wrappers with different function-evaluation budgets:
             fun, x0, xl, xu, aub, bub, aeq, beq, cub, ceq, maxfev=200
         )
 
-    scores = benchmark(
-        [scipy_cobyqa_short, scipy_cobyqa_long],
-        solver_names=['SciPy COBYQA short', 'SciPy COBYQA long'],
-        ptype='n',
-        problem_names=['HS10', 'HS11', 'HS12'],
-        mindim=2,
-        maxdim=5,
-        max_eval_factor=500,
-        plibs=['s2mpj'],
-        draw_hist_plots='none',
-        n_jobs=1,
-    )
+    if __name__ == '__main__':
+        solver_scores, profile_scores, curves = benchmark(
+            [scipy_cobyqa_short, scipy_cobyqa_long],
+            solver_names=['SciPy COBYQA short', 'SciPy COBYQA long'],
+            ptype='n',
+            problem_names=['HS10', 'HS11', 'HS12'],
+            mindim=2,
+            maxdim=5,
+            max_eval_factor=500,
+            plibs=['s2mpj'],
+            draw_hist_plots='none',
+            n_jobs=1,
+        )
 
 .. _py_cautions:
 

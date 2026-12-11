@@ -11,10 +11,12 @@ scores, or draws an experiment. It is not an agent execution mode.
 Python
 ------
 
-Keep the ordinary three-output API and request a new report file::
+Keep the ordinary three-output API and request a new report file (with, for
+example, the solvers of the first example of the :ref:`Python user guide
+<use_python>`, and under ``if __name__ == '__main__':`` in a script, as there)::
 
-    scores, profile_scores, curves = benchmark(
-        [solver_a, solver_b],
+    solver_scores, profile_scores, curves = benchmark(
+        [bfgs, powell],
         plibs=['s2mpj'], ptype='u', mindim=1, maxdim=10,
         score_only=True,
         report_path='evaluation/eval_report.json',
