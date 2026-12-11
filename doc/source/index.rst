@@ -54,8 +54,9 @@ OptiProfiler
             return minimize(
                 fun, x0, method="Powell").x
 
-        scores = benchmark([bfgs, powell])
-        print(scores)</code></pre>
+        if __name__ == "__main__":
+            scores, _, _ = benchmark([bfgs, powell])
+            print(scores)</code></pre>
             </div>
         </div>
         <div class="hero-metrics" aria-label="OptiProfiler capabilities">

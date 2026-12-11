@@ -7,18 +7,22 @@ Its default is empty, so existing figures retain their default style.
 Use the same option when loading saved experiments to redraw them without
 running solvers or modifying the source archive.
 
-Python uses native Matplotlib property names:
+Python uses native Matplotlib property names (``solvers`` is your list of
+solvers, as in the examples of the :ref:`Python user guide <use_python>`):
 
 .. code-block:: python
 
-    benchmark(solvers, plibs=['s2mpj'], plot_options={
-        'xlabel': {'fontsize': 18},
-        'ylabel': {'fontsize': 18},
-        'axes': {'facecolor': 'white'},
-        'legend': {'fontsize': 12, 'loc': 'lower right'},
-        'tick_params': {'labelsize': 14},
-        'rc': {'text.usetex': False},
-    })
+    from optiprofiler import benchmark
+
+    if __name__ == '__main__':
+        benchmark(solvers, plibs=['s2mpj'], plot_options={
+            'xlabel': {'fontsize': 18},
+            'ylabel': {'fontsize': 18},
+            'axes': {'facecolor': 'white'},
+            'legend': {'fontsize': 12, 'loc': 'lower right'},
+            'tick_params': {'labelsize': 14},
+            'rc': {'text.usetex': False},
+        })
 
 The groups ``figure``, ``axes``, ``xaxis``, ``yaxis``, ``xlabel``, ``ylabel``,
 ``title``, ``text``, and ``line`` use the corresponding object's setters.
