@@ -1,6 +1,17 @@
 MATLAB output robustness
 ------------------------
 
+.. note::
+
+   In short: an ordinary MATLAB session writes PDF and FIG files. If MATLAB
+   cannot draw or export a figure (for example without a Java Virtual Machine
+   on older releases, or when an export fails or does not finish within 300
+   seconds), OptiProfiler writes SVG charts and ``summary.html`` instead and
+   says so. On Linux with R2026a, keep ``TMPDIR`` short (at most 61 bytes, for
+   example ``/tmp``); a longer path also selects the SVG route. A
+   ``summary.pdf`` that OptiProfiler did not write is never replaced. The rest
+   of this section gives the details.
+
 Normal MATLAB sessions use native figures and PDF output. The ``-batch`` and
 ``-nodesktop`` flags do not disable the Java Virtual Machine (JVM).
 On macOS and Linux, OptiProfiler also supports saving without a JVM:
