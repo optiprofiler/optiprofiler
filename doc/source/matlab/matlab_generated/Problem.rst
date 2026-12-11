@@ -42,13 +42,13 @@ Optional fields:
     
     - **xl**: the lower bounds on the variable ``x`` in the form of ``xl <= x``. It should be a vector of the same size as ``x``. Default is ``-Inf``, which means no bound. ``NaN`` and ``Inf`` are rejected.
 
-    - **xu**: the upper bounds on the variable ``x`` in the form of ``xl >= x``. It should be a vector of the same size as ``x``. Default is ``Inf``, which means no bound. ``NaN`` and ``-Inf`` are rejected.
+    - **xu**: the upper bounds on the variable ``x`` in the form of ``x <= xu``. It should be a vector of the same size as ``x``. Default is ``Inf``, which means no bound. ``NaN`` and ``-Inf`` are rejected.
 
     - **aub**, **bub**: the coefficient matrix and right-hand side vector of the linear inequality constraints ``aub * x <= bub``. The default setting of ``aub`` and ``bub`` are empty matrix and vector. The entries of ``aub`` must be finite. An entry ``Inf`` of ``bub`` means that the row imposes no constraint; ``NaN`` and ``-Inf`` are rejected.
 
     - **aeq**, **beq**: the coefficient matrix and right-hand side vector of the linear equality constraints ``aeq * x = beq``. The default setting of `aeq` and `beq` are empty matrix and vector. Their entries must be finite.
 
-    - **cub**: the function of nonlinearly inequality constraints ``cub(x) <= 0``, where ``cub(x) -> float vector``. By default, ``cub(x)`` will return an empty vector.
+    - **cub**: the function of nonlinear inequality constraints ``cub(x) <= 0``, where ``cub(x) -> float vector``. By default, ``cub(x)`` will return an empty vector.
 
     - **ceq**: the function of nonlinear equality constraints ``ceq(x) = 0``, where ``ceq(x) -> float vector``. By default, ``ceq(x)`` will return an empty vector.
 
@@ -56,13 +56,13 @@ Optional fields:
 
     - **hess**: the Hessian of the objective function ``hess(x) -> float matrix``. By default, ``hess(x)`` will return an empty matrix.
 
-    - **jcub**: the Jacobian of the nonlinearly inequality constraints ``jcub(x) -> float matrix``. Note that the column size of ``jcub(x)`` should be the same as the length of ``x`` while the row size should be the same as the length of ``cub(x)``. By default, ``jcub(x)`` will return an empty matrix.
+    - **jcub**: the Jacobian of the nonlinear inequality constraints ``jcub(x) -> float matrix``. Note that the column size of ``jcub(x)`` should be the same as the length of ``x`` while the row size should be the same as the length of ``cub(x)``. By default, ``jcub(x)`` will return an empty matrix.
 
-    - **jceq**: the Jacobian of the nonlinearly equality constraints ``jceq(x) -> float matrix``. Note that the column size of ``jceq(x)`` should be the same as the length of ``x`` while the row size should be the same as the length of ``ceq(x)``. By default, ``jceq(x)`` will return an empty matrix.
+    - **jceq**: the Jacobian of the nonlinear equality constraints ``jceq(x) -> float matrix``. Note that the column size of ``jceq(x)`` should be the same as the length of ``x`` while the row size should be the same as the length of ``ceq(x)``. By default, ``jceq(x)`` will return an empty matrix.
 
-    - **hcub**: the Hessian of the nonlinearly inequality constraints ``hcub(x) -> cell array of float matrices``. The i-th element of ``hcub(x)`` should be the Hessian of the i-th function in ``cub``. By default, ``hcub(x)`` will return an empty cell.
+    - **hcub**: the Hessian of the nonlinear inequality constraints ``hcub(x) -> cell array of float matrices``. The i-th element of ``hcub(x)`` should be the Hessian of the i-th function in ``cub``. By default, ``hcub(x)`` will return an empty cell.
 
-    - **hceq**: the Hessian of the nonlinearly equality constraints ``hceq(x) -> cell array of float matrices``. The i-th element of ``hceq(x)`` should be the Hessian of the i-th function in ``ceq``. By default, ``hceq(x)`` will return an empty cell.
+    - **hceq**: the Hessian of the nonlinear equality constraints ``hceq(x) -> cell array of float matrices``. The i-th element of ``hceq(x)`` should be the Hessian of the i-th function in ``ceq``. By default, ``hceq(x)`` will return an empty cell.
 
     - **reference**: an optional author/provider fact with four required fields: ``fun`` (finite objective), ``maxcv`` (finite nonnegative total violation), ``kind`` and ``source`` (non-empty provenance text). ``kind='feasible'`` requires ``maxcv=0``; ``kind='merit'`` permits nonzero violation, with the user responsible for the chosen merit function and target. Optional ``x_ref`` is source metadata in original problem coordinates. Features do not transport it or query the oracle to maintain it. Earlier kinds and known mapping tokens remain readable as compatibility inputs; new records need no mapping token. Validation evaluates no objective or constraint.
 
@@ -88,9 +88,9 @@ Properties dependent on the input struct:
 
     - **m_linear_eq**: number of the linear equality constraints, which is the length of ``beq``.
 
-    - **m_nonlinear_ub**: number of the nonlinear inequality constraints, which is the length of ``cub(x)``.
+    - **m_nonlinear_ub**: number of the nonlinear inequality constraints, which is the length of ``cub(x0)``, measured once per value of ``x0``.
 
-    - **m_nonlinear_eq**: number of the nonlinear equality constraints, which is the length of ``ceq(x)``.
+    - **m_nonlinear_eq**: number of the nonlinear equality constraints, which is the length of ``ceq(x0)``, measured once per value of ``x0``.
 
     - **mlcon**: number of the linear constraints, which is the sum of ``m_linear_ub`` and ``m_linear_eq``.
 
