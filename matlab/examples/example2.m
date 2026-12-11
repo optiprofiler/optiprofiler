@@ -16,7 +16,9 @@ function example2()
     options.maxdim = 5;     % Select problems with dimension at most 5.
     options.feature_name = 'noisy';    % Choose the 'noisy' feature.
     options.n_runs = 3;     % Repeat each solver 3 (default is 5) times on each problem.
-    options.max_eval_factor = 10;    % Set the maximum number of function evaluations to 10 (default is 500) times the dimension of the problem.
+    % The budget of each run is max_eval_factor times the dimension of the problem (default 500). Keep it above
+    % the evaluations a solver makes by itself (50 times the dimension for solver1 and solver2): a solver that is
+    % still evaluating at twice the budget is stopped, and its run counts as failed for the output-based profiles.
 
     % `solver1` and `solver2` are two toy solvers for unconstrained optimization problems defined in
     % the `examples` folder only for demonstration.
