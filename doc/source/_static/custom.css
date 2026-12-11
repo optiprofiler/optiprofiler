@@ -177,6 +177,14 @@ body,
     font-weight: 700;
 }
 
+/* Long dotted names (the titles and signatures of the generated API pages, such as
+   optiprofiler.legacy_compat.LegacyConfigurationError) wrap inside the content column
+   instead of running under the table of contents or off a narrow screen. */
+.bd-content h1:not(.hero-title),
+.bd-content dt.sig {
+    overflow-wrap: anywhere;
+}
+
 .bd-content h2 {
     margin-top: 2.5rem;
     padding-bottom: 0.35rem;
