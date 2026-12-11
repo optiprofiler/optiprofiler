@@ -129,6 +129,9 @@ case OptiProfiler uses five runs as usual.
 .. code-block:: matlab
 
     options = struct();
+    options.ptype = 'u';
+    options.mindim = 2;
+    options.maxdim = 5;
     options.feature_name = 'noisy';
     options.noise_mode = 'deterministic';
     options.noise_map = 'chebyshev';
