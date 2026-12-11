@@ -21,6 +21,16 @@ returns an :class:`~optiprofiler.Problem`.  A basic local adapter uses the
 signatures ``myproblems_select(problem_options)`` and
 ``myproblems_load(problem_name)``.
 
+The selector makes the selection: ``problem_options`` holds ``ptype``,
+``mindim``, ``maxdim``, ``minb``, ``maxb``, ``minlcon``, ``maxlcon``,
+``minnlcon``, ``maxnlcon``, ``mincon`` and ``maxcon``, and the selector must
+return only the problems that satisfy them. OptiProfiler does not check the
+problems against these options; it applies ``problem_names`` and
+``excludelist`` itself, to the names that the selector returns. The function
+``custom_select`` of the bundled ``custom`` library (below) shows one way,
+with a table of the types, dimensions and numbers of constraints of its
+problems (``probinfo_python.csv``).
+
 A loader may attach a raw reference fact to the problem it returns
 through the optional ``reference`` argument of :class:`~optiprofiler.Problem`:
 a :class:`~optiprofiler.ProblemReference` or a dict with the four required fields
@@ -31,7 +41,7 @@ validating it evaluates nothing, so it adds no callback call to the load, and
 no solver runs.  A malformed record, including one with a reference
 ``point`` or an unknown legacy mapping token, makes the load
 fail and is never repaired.  Problems without a reference load as before, with
-an unknown reference. Profiles then use the V1 empirical target; explicit
+an unknown reference. Profiles then use the default empirical target; explicit
 references use the current merit function as described in :doc:`../reference_targets`.
 New records omit ``mapping``; known old tokens are compatibility inputs only.
 
