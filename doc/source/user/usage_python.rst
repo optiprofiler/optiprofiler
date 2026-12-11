@@ -95,9 +95,10 @@ If history plots are enabled, each problem library has a subfolder under
 ``history_plots``. The top-level ``PROBLEM.pdf`` files keep the combined view
 with both raw and cumulative-minimum histories. The ``raw`` and ``cummin``
 subfolders contain the corresponding single-view PDFs. The merged
-``*_history_plots_summary.pdf`` file uses the top-level combined PDFs.
+``*_history_plots_summary.pdf`` file uses the top-level combined PDFs. How
+the plots show huge, infinite and undefined values is described in
+"History plots with extreme values" below.
 
-.. include:: history_display.rst
 
 .. _py_example2:
 
@@ -769,6 +770,8 @@ COBYQA wrappers with different function-evaluation budgets:
             draw_hist_plots='none',
             n_jobs=1,
         )
+
+.. include:: history_display.rst
 
 .. _py_cautions:
 
