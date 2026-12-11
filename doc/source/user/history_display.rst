@@ -1,5 +1,5 @@
 History plots with extreme values
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+---------------------------------
 
 History plots use a **display copy** of the recorded values. In both Python
 and MATLAB, finite values outside ``[-1e100, 1e100]`` are clipped to that
