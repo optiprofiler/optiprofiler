@@ -12,9 +12,10 @@ define a selector and loader with stable MATLAB function names:
 The selector makes the selection: ``options`` is a struct with the fields
 ``ptype``, ``mindim``, ``maxdim``, ``minb``, ``maxb``, ``minlcon``,
 ``maxlcon``, ``minnlcon``, ``maxnlcon``, ``mincon`` and ``maxcon``, and the
-selector must return only the problems that satisfy them. OptiProfiler does
-not check the problems against these options; it applies ``problem_names``
-and ``excludelist`` itself, to the names that the selector returns.
+selector must return only the problems that satisfy them. OptiProfiler
+solves the problems that the selector returns without removing those that do
+not satisfy these options; it applies ``problem_names`` and ``excludelist``
+itself, to the names that the selector returns.
 
 A loader may attach a raw reference fact to the problem it returns
 through the optional ``reference`` field of the :ref:`Problem <matproblem>`
