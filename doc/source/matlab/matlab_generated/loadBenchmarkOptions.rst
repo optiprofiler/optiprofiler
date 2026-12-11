@@ -15,7 +15,9 @@ provide solvers separately and choose the new output destination.
 
 For new ``options_refined-v2`` archives, the retained native Feature is the
 canonical authority. ``feature_specification`` is its inspection duplicate;
-disagreement is an error rather than an implicit choice. Canonical effective
+disagreement is an error rather than an implicit choice. The comparison covers
+ordinary values and structure and the positions and types of callbacks; it does
+not certify what a callback computes. Canonical effective
 options and known/unknown declaration provenance survive native transport.
 A specification-only v2 input describes a new replay request, not a recovered
 historical declaration.
@@ -24,6 +26,10 @@ Supported unversioned native configurations use the narrow legacy Feature
 import boundary. A retained root ``n_runs`` overrides an old child residue.
 Old flat settings without feature identity require ``legacy_feature_name``;
 the loader never infers identity from a path, stamp, or collection of options.
+Unversioned options with a nonempty ``load`` field (the ``options_user`` of a
+load, or a flat ``options_refined`` that an older version wrote for a load) are
+rejected: they describe the re-plot, and their feature label is not evidence of
+the archived execution.
 The ``receipt`` records retained facts and any explicit present override,
 without claiming that an old resolved count was the original user request.
 

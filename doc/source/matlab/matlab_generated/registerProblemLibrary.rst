@@ -32,4 +32,8 @@ The registry stores only metadata and a root path.  This function does not copy
 or delete adapter source, runtime files, caches, compiled artifacts, or user
 data.  Bundled providers such as ``s2mpj`` cannot be registered externally.
 
+The registry file is ``problem_libraries.mat`` in ``fullfile(prefdir, 'optiprofiler')``.
+The environment variable ``OPTIPROFILER_MATLAB_PROBLEM_LIBRARY_REGISTRY``
+overrides its location, which is useful for isolated tests and deployments.
+
 See :ref:`matlab_problem_libraries` for the complete lifecycle.
