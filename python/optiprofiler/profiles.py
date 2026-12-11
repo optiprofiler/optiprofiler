@@ -291,8 +291,9 @@ def _benchmark(
     Parameters
     ----------
     solvers : list of callable, optional if ``load`` is provided
-        Solvers to benchmark. Each solver must be a callable accepting
-        corresponding arguments depending on the test suite you choose:
+        Solvers to benchmark, at least two. Each solver must be a callable
+        accepting corresponding arguments depending on the test suite you
+        choose:
 
         - for an unconstrained problem,
           ``solver(fun, x0) -> numpy.ndarray, shape (n,)``,
@@ -357,29 +358,31 @@ def _benchmark(
         'custom' counts as stochastic). A composition defaults to the largest
         default of its effective stages. A present ``None`` is invalid.
     distribution : str or callable, optional
-        The distribution of perturbation in 'perturbed_x0'
-        feature or random noise in 'noisy' feature. It should be either a
-        str (or char), or a callable
-        ``(random_stream, dimension) -> random vector``,
-        accepting a random_stream and the dimension of a problem and
-        returning a random vector with the given dimension. In 'perturbed_x0'
-        case, the str should be either 'spherical' or 'gaussian' (default is
-        'spherical'). In 'noisy' case, the str should be either 'gaussian'
-        or 'uniform' (default is 'gaussian'), and the callable should accept
-        a random stream and output size.
-    perturbation_level : float, optional
-        The magnitude of the perturbation to the initial
-        guess in the 'perturbed_x0' feature. Default is 1e-3.
+        The distribution of the perturbation in the 'perturbed_x0' feature or
+        of the random noise in the 'noisy' feature. It is either a str or a
+        callable ``(random_stream, size) -> numpy.ndarray`` that returns
+        random numbers of the given size (the dimension of the problem for
+        'perturbed_x0', the number of values for 'noisy') drawn with the given
+        random stream. For 'perturbed_x0', the str is either 'spherical' or
+        'gaussian' (default is 'spherical'). For 'noisy', the str is either
+        'gaussian' or 'uniform' (default is 'gaussian').
+    perturbation_level : float or array_like, optional
+        The magnitude of the perturbation to the initial guess in the
+        'perturbed_x0' feature, relative to ``max(1, norm(x0))``: a
+        nonnegative scalar or a vector of length 1 or n (one magnitude per
+        coordinate). Default is 1e-3.
     noise_level : float, optional
         The magnitude of the noise in the 'noisy' feature.
         Default is 1e-3.
     noise_type : str, optional
-        The type of the noise in the 'noisy' features. It should
+        The type of the noise in the 'noisy' feature. It should
         be either 'absolute', 'relative', or 'mixed'. Default is 'mixed'.
     noise_mode : str, optional
         The mode of the noise in the 'noisy' feature. It should be either
-        'random' or 'deterministic'. Default is 'random'. When it is
-        'deterministic' and n_runs is not specified, n_runs defaults to 1.
+        'random' or 'deterministic'. Default is 'random'. With
+        'deterministic', the default number of runs of the feature is 1 (see
+        ``n_runs``: five runs are still used when ``solver_isrand`` marks a
+        randomized solver).
     noise_map : str or callable, optional
         The deterministic scalar noise map in the 'noisy' feature. It should
         be either 'chebyshev' or a callable ``x -> noise`` returning a real
@@ -565,17 +568,22 @@ def _benchmark(
         after all the problems are solved. For each problem, the original
         combined history plot is saved as ``PROBLEM.pdf``; raw-only and
         cumulative-minimum-only plots are saved under the ``raw`` and
-        ``cummin`` subfolders. Default is 'parallel'.
+        ``cummin`` subfolders. Default is 'parallel'. A load solves nothing
+        and draws the history plots after loading ('sequential' unless
+        'none' is given); with ``score_only`` no history plot is drawn.
     errorbar_type : str, optional
         The type of the uncertainty interval that can be
         either 'minmax' or 'meanstd'. When 'n_runs' is greater than 1, we run
         several times of the experiments and get average curves and
-        uncertainty intervals. Default is 'minmax', meaning that we takes the
-        pointwise minimum and maximum of the curves.
+        uncertainty intervals. Default is 'minmax', meaning that the band
+        goes from the pointwise minimum to the pointwise maximum of the
+        curves of the runs; 'meanstd' gives the mean plus or minus one
+        standard deviation, clipped to [0, 1].
     feature_stamp : str, optional
         The stamp of the feature with the given options. It is
         used to create the specific directory to store the results. Default
-        depends on features.
+        is generated from the feature and its options, for example
+        'noisy_0.001_mixed_gaussian' for the default 'noisy' feature.
     hist_aggregation : str, optional
         The aggregation method we use to reduce the number of points in the
         history plots. It can be 'min', 'mean', or 'max'. Default is 'min'.
@@ -611,10 +619,10 @@ def _benchmark(
         that name differs from the saved feature.
         Load only archives from trusted sources: saved Python options may
         contain pickle objects, whose deserialization can execute code.
-    max_eval_factor : int, optional
+    max_eval_factor : int or float, optional
         The factor multiplied to each problem's dimension to
-        get the maximum number of evaluations for each problem. Default is
-        500. Only the evaluations within this budget are recorded and used
+        get the maximum number of evaluations for each problem, which is
+        ``ceil(max_eval_factor * n)``. Default is 500. Only the evaluations within this budget are recorded and used
         by the profiles. Reaching the budget does not stop a solver: a
         further evaluation returns the last value obtained within the
         budget. A solver that still evaluates after two times the budget
@@ -755,15 +763,12 @@ def _benchmark(
         are displayed in the original ``n_eval / (n + 1)`` units, typically
         ``0, 1, 2, 4, ...``. Default is True.
     silent : bool, optional
-        Whether to show the information of the progress. With True, no
-        progress information is printed, also when loading saved results,
-        and 'solver_verbose' is 0. Default is False.
+        Whether to suppress the information about the progress. With True,
+        no progress information is printed, also when loading saved
+        results, and 'solver_verbose' is 0. Default is False.
     solver_isrand : list of bool, optional
-        Whether the solvers are randomized or not. Default is
-        a list of bools of the same length as the number of solvers, where
-        the value is True if the solver is randomized, and False otherwise.
-        Note that if 'n_runs' is not specified, we will set it 5 for the
-        randomized solvers.
+        Whether each solver is randomized. Default is False for every solver.
+        If one of them is True and 'n_runs' is not given, 5 runs are used.
     solver_names : list of str, optional
         The names of the solvers, all different. Default is the names of the
         callables in solvers. With ``load``, the names of the loaded
@@ -953,13 +958,15 @@ def _benchmark(
         Scores of the solvers based on the profiles. See 'score_fun' in
         'Other Parameters' for more details.
     profile_scores : numpy.ndarray or None
-        A 4D array containing scores for all profiles. The first dimension corresponds to the
+        None with ``problem`` and when no problem is selected; otherwise
+        a 4D array containing scores for all profiles. The first dimension corresponds to the
         index of the solver, the second to the index of tolerance starting from 1, the third
         represents history-based or output-based profiles, and the fourth represents
         performance profiles, data profiles, or log-ratio profiles. A profile at a
         tolerance no solver meets scores 0.
     curves : list of dict or None
-        A list containing the curves of all the profiles. A profile at a tolerance
+        None with ``problem`` and when no problem is selected; otherwise
+        a list containing the curves of all the profiles. A profile at a tolerance
         no solver meets keeps None in place of its curves.
 
     Raises
