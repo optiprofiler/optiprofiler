@@ -24,6 +24,12 @@ solvers, as in the examples of the :ref:`Python user guide <use_python>`):
             'rc': {'text.usetex': False},
         })
 
+In Python, the text of the figures is typeset by LaTeX whenever a ``latex``
+executable is found on the ``PATH``; otherwise a run says "Rendering plot text
+without LaTeX" and uses Matplotlib's own text. ``'rc': {'text.usetex': False}``,
+as above, turns LaTeX off, for example when a solver name or a label cannot be
+typeset by LaTeX.
+
 The groups ``figure``, ``axes``, ``xaxis``, ``yaxis``, ``xlabel``, ``ylabel``,
 ``title``, ``text``, and ``line`` use the corresponding object's setters.
 Use properties accepted by the installed object's ``set`` method, rather
