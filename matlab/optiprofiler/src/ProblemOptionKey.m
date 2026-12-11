@@ -1,5 +1,5 @@
 classdef ProblemOptionKey
-%CUTESTOPTIONKEY enumerates options for selecting problems and constructing the problem set.
+%PROBLEMOPTIONKEY enumerates options for selecting problems and constructing the problem set.
 
     enumeration
         PLIBS ('plibs')
