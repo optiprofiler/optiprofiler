@@ -105,7 +105,13 @@ def schema_identifier(name, version=None):
 
 
 def schema_resource(name, version=None):
-    """The packaged resource file name of a schema (see ``_resolve_schema`` for accepted names)."""
+    """The packaged resource file name of a schema, e.g. ``'eval_report-v2.schema.json'``.
+
+    ``name`` is a schema name (``'eval_report'``, ``'plot_data'``; the current
+    version unless ``version`` is given), a versioned name (``'eval_report-v2'``),
+    a document identifier (``'optiprofiler.eval_report/1'``) or a resource file
+    name. Anything else, including an unknown version, raises ``ValueError``.
+    """
     return _SCHEMA_RESOURCES[_resolve_schema(name, version)]
 
 
