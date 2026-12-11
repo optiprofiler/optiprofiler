@@ -323,11 +323,40 @@ def _benchmark(
     Feature options:
 
     feature_name : str, optional
-        Name of the feature to apply to problems. The available features are
-        'plain', 'perturbed_x0', 'noisy', 'truncated', 'permuted',
-        'linearly_transformed', 'random_nan', 'unrelaxable_constraints',
-        'nonquantifiable_constraints', 'quantized', and 'custom'. Default is
-        'plain'. Several features can be composed by joining their names
+        Name of the feature to apply to problems. Default is 'plain'. The
+        available features are:
+
+        - 'plain': the problems as they are.
+        - 'perturbed_x0': perturb the initial point (``perturbation_level``,
+          ``distribution``).
+        - 'noisy': add noise to the objective and nonlinear-constraint values
+          that the solvers receive (``noise_level``, ``noise_type``,
+          ``distribution``, ``noise_mode``, ``noise_map``).
+        - 'truncated': truncate these values to ``significant_digits``
+          significant digits (``perturbed_trailing_digits``).
+        - 'permuted': permute the variables randomly.
+        - 'linearly_transformed': apply an invertible linear change of the
+          variables (``rotated``, ``condition_factor``).
+        - 'random_nan': replace these values by NaN with probability
+          ``nan_rate``.
+        - 'unrelaxable_constraints': make the objective infinite where the
+          selected constraints are violated (``unrelaxable_bounds``,
+          ``unrelaxable_linear_constraints``,
+          ``unrelaxable_nonlinear_constraints``).
+        - 'nonquantifiable_constraints': give the nonlinear constraints only
+          the values 0 (satisfied) and 1 (violated).
+        - 'quantized': evaluate the problem at the point snapped to a mesh
+          (``mesh_size``, ``mesh_type``, ``ground_truth``).
+        - 'custom': modify the problem with the callables ``mod_x0``,
+          ``mod_affine``, ``mod_bounds``, ``mod_linear_ub``,
+          ``mod_linear_eq``, ``mod_fun``, ``mod_cub`` and ``mod_ceq``.
+
+        The value changes of 'noisy', 'truncated', 'random_nan' and
+        'nonquantifiable_constraints' affect only what the solvers see: the
+        profiles use the values without them (the user guide describes the
+        other features).
+
+        Several features can be composed by joining their names
         with '+', for example 'noisy+truncated': the first name is applied
         to the original problem first, so each objective value is made noisy
         and the noisy value is then truncated. Supplied feature options are
