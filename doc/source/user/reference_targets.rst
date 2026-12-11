@@ -1,22 +1,35 @@
 Reference targets
 =================
 
-Without a reference, profiles retain the V1 rule: use the least merit
-observed in the selected solver histories, initial values and optional plain
-run. This is an empirical comparison value, not a known optimum or lower bound.
-
-A problem author or provider can instead supply raw reference facts:
+By default, the convergence test of a problem compares the merit values that a
+solver reaches with the least merit value observed in the experiment: over the
+histories of the selected solvers, the initial point and, with ``run_plain``,
+the plain run (the rule of OptiProfiler 1.x). This is an empirical comparison
+value, not a known optimum or lower bound. When the optimal value of a problem,
+or another target value, is known, the problem can carry it as a *reference*,
+and the profiles then measure every solver against that value instead:
 
 .. code-block:: python
 
+    import numpy as np
+    from optiprofiler import Problem, ProblemReference
+
+    def objective(x):
+        return float(np.sum((x - 1.0) ** 2))
+
     reference = ProblemReference(fun=0.0, maxcv=0.0, kind='feasible',
                                  source='analytic optimum')
-    problem = Problem(objective, x0, reference=reference)
+    problem = Problem(objective, np.zeros(3), reference=reference)
+
+Such a problem can be benchmarked directly with ``benchmark(solvers,
+problem=problem)``; a problem library can attach references to the problems
+that its loader returns.
 
 MATLAB accepts the equivalent struct with fields ``fun``, ``maxcv``, ``kind``
 and ``source``. The two kinds are ``feasible`` (zero violation) and ``merit``
-(finite nonnegative violation). Optional ``x_ref`` is original-coordinate
-source metadata and is not transformed by features or queried for metadata.
+(finite nonnegative violation). Optional ``x_ref`` is a point in the original
+coordinates of the problem, kept as information about the source: it is not
+transformed by features, and the problem is not evaluated at it.
 Built-in coordinate changes retain even nonzero reference violation because
 scoring uses original-coordinate residuals. ``custom`` and ground-truth
 ``quantized`` invalidate the reference and use the default empirical target.
@@ -47,13 +60,13 @@ references is rescored with the default merit, including histories, initial
 values and the plain baseline; a warning and the report diagnostic
 ``cached_merits_recomputed`` say so when the cached values change. To
 reproduce a custom-merit experiment, pass the same ``merit_fun`` again. Old
-archives without reference records keep the V1 rule and reuse their cached
+archives without reference records keep the default rule and reuse their cached
 merits. To reproduce the same comparison, retain the same scoring options,
 including ``run_plain``. If a custom merit fails after solving, the raw results
 are still saved and can be reloaded with a corrected ``merit_fun``.
 
 The optional EvalReport includes one effective raw ``reference_records`` entry
-per stored run. A null entry means the empirical V1 target was used; an absent
+per stored run. A null entry means the default empirical target was used; an absent
 field means the archive did not retain these facts. Reporting observes these
 records without another merit-function call. Its provenance text is a bounded
 metadata projection: a URL keeps its scheme, host and path, while user

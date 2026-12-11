@@ -1607,31 +1607,36 @@ def _restore_problem_reference(record):
 
 class ProblemReference:
     """
-    An author/provider reference consisting of raw objective and violation.
+    Reference value of a problem: an objective value and a constraint violation.
 
     The record holds ``fun``, ``maxcv``, ``kind`` and ``source``;
-    an optional ``x_ref`` witness may accompany them. Standard profiles use the effective
-    featured reference as their convergence target. If no reference survives
-    the features, they keep the V1 solver-history minimum.
+    an optional reference point ``x_ref`` may accompany them. Standard profiles
+    use the reference, as the features leave it, as their convergence target.
+    If no reference remains after the features, they use the default target:
+    the least merit value observed in the experiment (solver histories, initial
+    point and, with ``run_plain``, the plain run).
 
     Parameters
     ----------
     fun : float
-        Finite raw objective value, not a precomputed custom merit.
-    maxcv : float, optional
-        Finite nonnegative total constraint violation; default is zero.
+        Finite objective value, not a precomputed custom merit.
     kind : {'feasible', 'merit'}
         ``feasible`` supplies a feasible-objective target and requires
         ``maxcv=0``. ``merit`` may specify nonzero violation; the user is
         responsible for choosing a target appropriate to the current merit
         function. Neither kind asks the engine to prove optimality.
     source : str
-        Non-empty provenance of the fact (for example ``'author'`` or a
+        Non-empty provenance of the value (for example ``'author'`` or a
         citation). A reference without provenance is rejected.
-    x_ref : array_like, optional
+    mapping : str, optional
+        Accepted only for compatibility with earlier records (see Notes).
+        New records omit it.
+    maxcv : float, optional (keyword only)
+        Finite nonnegative total constraint violation; default is zero.
+    x_ref : array_like, optional (keyword only)
         Finite reference point in the original problem's coordinates. It is
-        source metadata: features never transport it or evaluate an oracle
-        merely to maintain it. It is not a featured initial point.
+        information about the source: features never transport it, and the
+        problem is never evaluated at it. It is not a featured initial point.
 
     Notes
     -----
