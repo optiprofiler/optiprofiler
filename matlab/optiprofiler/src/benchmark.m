@@ -9,9 +9,9 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %   SOLVER_SCORES = BENCHMARK(SOLVERS) creates performance profiles, data
 %   profiles, and log-ratio profiles for the given SOLVERS on the default
 %   unconstrained problem set, returning SOLVER_SCORES based on the profiles.
-%   SOLVERS is a cell array of function handles. We require SOLVERS to accept
-%   specified inputs and return specified outputs. Details can be found in the
-%   following 'Cautions' part.
+%   SOLVERS is a cell array of at least two function handles. We require
+%   SOLVERS to accept specified inputs and return specified outputs. Details
+%   can be found in the following 'Cautions' part.
 %
 %   SOLVER_SCORES = BENCHMARK(SOLVERS, OPTIONS) creates profiles for the given
 %   SOLVERS with options specified in the struct OPTIONS. See 'Options' part
@@ -103,27 +103,33 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - draw_hist_plots: whether or how to draw the history plots of all the
 %         problems. It can be either 'none', 'sequential', or 'parallel'. If it
 %         is 'none', we will not draw the history plots. If it is 'parallel',
-%         we will draw the history plots in the same time when solvers are
+%         we will draw the history plots at the same time as the solvers are
 %         solving the problems. If it is 'sequential', we will draw the history
 %         plots after all the problems are solved. For each problem, the
 %         original combined history plot is saved as `PROBLEM.pdf`; raw-only
 %         and cumulative-minimum-only plots are saved under the `raw` and
-%         `cummin` subfolders. Default is 'parallel' (as in Python).
+%         `cummin` subfolders. Default is 'parallel' (as in Python). A load
+%         solves nothing and draws the history plots after loading
+%         ('sequential' unless 'none' is given); with `score_only` no history
+%         plot is drawn.
 %       - errorbar_type: the type of the uncertainty interval that can be
 %         either 'minmax' or 'meanstd'. When `n_runs` is greater than 1, we run
 %         several times of the experiments and get average curves and
-%         uncertainty intervals. Default is 'minmax', meaning that we takes the
-%         pointwise minimum and maximum of the curves.
+%         uncertainty intervals. Default is 'minmax', meaning that the band
+%         goes from the pointwise minimum to the pointwise maximum of the
+%         curves of the runs; 'meanstd' gives the mean plus or minus one
+%         standard deviation, clipped to [0, 1].
 %       - feature_stamp: the stamp of the feature with the given options. It is
 %         used to create the specific directory to store the results. Default
-%         depends on features.
+%         is generated from the feature and its options, for example
+%         'noisy_0.001_mixed_gaussian' for the default 'noisy' feature.
 %       - hist_aggregation: the aggregation method we use to reduce the number
 %         of points in the history plots. It can be 'min', 'mean', or 'max'.
 %         Default is 'min'.
 %       - line_colors: the colors of the lines in the plots. It can be a cell
 %         array of short names of colors ('r', 'g', 'b', 'c', 'm', 'y', 'k') or
 %         a matrix with each row being a RGB triplet. Default line colors are
-%         those in the palettename named "gem" (see MATLAB documentation for
+%         those of the palette named "gem" (see MATLAB documentation for
 %         'colororder'). Note that if the number of solvers is greater than the
 %         number of colors, we will cycle through the colors.
 %       - line_styles: the styles of the lines in the plots. It can be a cell
@@ -280,14 +286,12 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         plotted coordinate is `log2(1 + n_eval / (n + 1))` but tick labels
 %         are displayed in the original `n_eval / (n + 1)` units, typically
 %         `0, 1, 2, 4, ...`. Default is true.
-%       - silent: whether to show the information of the progress. With true,
-%         no progress information is printed, also when loading saved results,
-%         and `solver_verbose` is 0. Default is false.
-%       - solver_isrand: whether the solvers are randomized or not. Default is
-%         a logical array of the same length as the number of solvers, where
-%         the value is true if the solver is randomized, and false otherwise.
-%         Note that if `n_runs` is not specified, we will set it 5 for the
-%         randomized solvers.
+%       - silent: whether to suppress the information about the progress.
+%         With true, no progress information is printed, also when loading
+%         saved results, and `solver_verbose` is 0. Default is false.
+%       - solver_isrand: whether each solver is randomized. Default is false
+%         for every solver. If one of them is true and `n_runs` is not given,
+%         5 runs are used.
 %       - solver_names: the names of the solvers, all different. Default is the
 %         names of the function handles in `solvers`. With `load`, the names of
 %         the loaded experiment are the default, and other names given here
@@ -429,7 +433,7 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         be either 'absolute' or 'relative'. Default is 'absolute'.
 %       - ground_truth: whether the featured problem is the ground truth or not
 %         in the 'quantized' feature. Default is true.
-%       - mod_x0: the modifier function to modify the inital guess in the 
+%       - mod_x0: the modifier function to modify the initial guess in the 
 %         'custom' feature. It should be a function handle as follows:
 %         ``(random_stream, problem) -> modified_x0``,
 %         where `problem` is an instance of the class Problem, and
@@ -564,34 +568,35 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         (bound constrained), 'l' (linearly constrained), and 'n' (nonlinearly
 %         constrained), such as 'b', 'ul', 'ubn'. Default is 'u'.
 %       - mindim: the minimum dimension of the problems to be selected. It must
-%         be a finite integer greater or equal to 1. Default is 1.
+%         be a finite integer greater than or equal to 1. Default is 1.
 %       - maxdim: the maximum dimension of the problems to be selected. It must
-%         be an integer greater or equal to 1, or Inf. Inf means no upper
+%         be an integer greater than or equal to 1, or Inf. Inf means no upper
 %         dimension limit. Default is mindim + 1.
 %       - minb: the minimum number of bound constraints of the problems to be
-%         selected. It must be a finite integer greater or equal to 0. Default
-%         is 0.
+%         selected. It must be a finite integer greater than or equal to 0.
+%         Default is 0.
 %       - maxb: the maximum number of bound constraints of the problems to be
-%         selected. It must be an integer greater or equal to 0, or Inf. Inf
-%         means no upper bound-constraint limit. Default is minb + 10.
+%         selected. It must be an integer greater than or equal to 0, or Inf.
+%         Inf means no upper bound-constraint limit. Default is minb + 10.
 %       - minlcon: the minimum number of linear constraints of the problems to
-%         be selected. It must be a finite integer greater or equal to 0.
+%         be selected. It must be a finite integer greater than or equal to 0.
 %         Default is 0.
 %       - maxlcon: the maximum number of linear constraints of the problems to
-%         be selected. It must be an integer greater or equal to 0, or Inf. Inf
-%         means no upper linear-constraint limit. Default is minlcon + 10.
+%         be selected. It must be an integer greater than or equal to 0, or Inf.
+%         Inf means no upper linear-constraint limit. Default is minlcon + 10.
 %       - minnlcon: the minimum number of nonlinear constraints of the problems
-%         to be selected. It must be a finite integer greater or equal to 0.
-%         Default is 0.
+%         to be selected. It must be a finite integer greater than or equal to
+%         0. Default is 0.
 %       - maxnlcon: the maximum number of nonlinear constraints of the problems
-%         to be selected. It must be an integer greater or equal to 0, or Inf.
-%         Inf means no upper nonlinear-constraint limit. Default is minnlcon + 10.
+%         to be selected. It must be an integer greater than or equal to 0, or
+%         Inf. Inf means no upper nonlinear-constraint limit. Default is
+%         minnlcon + 10.
 %       - mincon: the minimum number of linear and nonlinear constraints of the
-%         problems to be selected. It must be a finite integer greater or equal
-%         to 0. Default is min(minlcon, minnlcon).
+%         problems to be selected. It must be a finite integer greater than or
+%         equal to 0. Default is min(minlcon, minnlcon).
 %       - maxcon: the maximum number of linear and nonlinear constraints of the
-%         problems to be selected. It must be an integer greater or equal to 0,
-%         or Inf. Inf means no upper constraint limit. Default is
+%         problems to be selected. It must be an integer greater than or equal
+%         to 0, or Inf. Inf means no upper constraint limit. Default is
 %         max(maxlcon, maxnlcon).
 %       - excludelist: the list of problems to be excluded. It should be a
 %         cell array of strings or chars, or a string array. Default is not

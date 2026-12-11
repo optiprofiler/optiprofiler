@@ -116,7 +116,7 @@ You have complete flexibility in how you organize and define your optimization p
 - A single file containing multiple problem definitions
 - Problem definitions stored in MAT files
 
-The only requirement is that your `your_problem_lib_select.m` function can retrieve these problems by name and return them as Problem class objects.
+The only requirement is that your `your_problem_lib_load.m` function can retrieve these problems by name and return them as Problem class objects.
 
 ### 4. Using Your Custom Problem Library
 

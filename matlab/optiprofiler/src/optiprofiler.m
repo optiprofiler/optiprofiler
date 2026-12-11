@@ -12,7 +12,20 @@ function optiprofiler
 %     with specific features. It generates performance profiles, data profiles,
 %     and log-ratio profiles.
 %
+%   Classes:
+%
+%   - Problem: An optimization problem (objective, bounds, linear and nonlinear
+%     constraints, optional reference value).
+%
+%   - Feature: A feature (or a composition of features) applied to the
+%     problems, for example 'noisy' or 'perturbed_x0'.
+%
+%   - FeaturedProblem: A problem with a feature applied, as solvers see it.
+%
 %   Other tools:
+%
+%   - loadBenchmarkOptions: Reads the options of a saved experiment
+%     (test_log/options_refined.mat) for a new benchmark run.
 %
 %   - registerProblemLibrary: Persists the root and canonical functions of an
 %     optional or custom MATLAB problem library.
