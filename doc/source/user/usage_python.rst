@@ -106,7 +106,7 @@ Example 2: one step further by adding options
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 You can also add options to the benchmark function. For example, to compare three solvers (the two of
-:ref:`Example 1 <py_example1>` and SciPy's Nelder–Mead) with the ``'noisy'`` feature on the unconstrained problems of
+:ref:`Example 1 <py_example1>` and SciPy's Nelder-Mead) with the ``'noisy'`` feature on the unconstrained problems of
 dimension 2 to 5 of the default problem library, with three runs of each problem, save and run:
 
 .. code-block:: python
@@ -547,7 +547,7 @@ The saved experiment is searched for in the current working directory joined wit
 Example 4: testing parametrized solvers
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-If you want to benchmark a solver with one variable parameter, you can define callables by looping over the parameter values. For example, if **solver** accepts the signature ``solver(fun, x0, para)`` (here Nelder–Mead started from an initial simplex whose edges have the length ``0.1 * para``), and you want to benchmark it with the parameter ``para`` taking values from 1 to 3, you can run:
+If you want to benchmark a solver with one variable parameter, you can define callables by looping over the parameter values. For example, if **solver** accepts the signature ``solver(fun, x0, para)`` (here Nelder-Mead started from an initial simplex whose edges have the length ``0.1 * para``), and you want to benchmark it with the parameter ``para`` taking values from 1 to 3, you can run:
 
 .. code-block:: python
 
