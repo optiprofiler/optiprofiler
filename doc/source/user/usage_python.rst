@@ -227,10 +227,12 @@ The rules are:
   ``distribution='uniform'`` is rejected with an error naming the
   ``perturbed_x0`` stage. Options accepted by no stage are rejected. Repeated
   stages share the supplied options; configuring two occurrences of the same
-  feature differently is not expressible through the flat option list. Option
+  feature differently is not expressible through the flat option list. The
+  keyword arguments of ``benchmark`` are case-sensitive: ``NOISE_LEVEL=0.01``
+  is rejected as an unknown option. In a ``Feature`` or a stage entry, option
   names are case-insensitive, and two spellings of one name (``noise_level``
-  and ``NOISE_LEVEL``) in one call or one stage entry are rejected as a
-  duplicate: the configuration would be ambiguous.
+  and ``NOISE_LEVEL``) are rejected as a duplicate: the configuration would be
+  ambiguous.
 - ``n_runs`` is an experiment option, never a feature option:
   ``benchmark(..., n_runs=N)`` sets it, the experiment plan records it once,
   and no stage carries a run count (``Feature(..., n_runs=N)`` is an error
