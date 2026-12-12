@@ -141,7 +141,13 @@ case OptiProfiler uses five runs as usual.
 By default, **n_jobs** is set conservatively to about half of the available
 workers instead of all workers. For the most reproducible timing experiments,
 set ``options.n_jobs`` explicitly, for example ``options.n_jobs = 1`` for
-sequential runs.
+sequential runs. With ``options.n_jobs = 1`` the Parallel Computing Toolbox is
+not used at all. Without the toolbox, or when it cannot be used (for example
+because no licence can be checked out), the problems are solved sequentially,
+with a warning. With MATLAB R2024b, a session in which the licence of the
+toolbox could not be checked out may crash or hang when MATLAB exits, after
+``benchmark`` has written all its results; this happens without OptiProfiler
+too. In batch jobs on such a machine, set ``options.n_jobs = 1``.
 
 
 Example 3: useful option **load**
