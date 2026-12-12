@@ -152,7 +152,7 @@ function writeReport(profile_options, results_plibs, path_report, path_readme_lo
         addToReadme(path_readme_log, 'report.txt', 'File, the report file of the current experiment, recording problem names, timing information, and diagnostics such as merit_init = phi(x_0) = Inf cases, abnormal solver terminations, and output fallbacks.');
     catch ME
         if ~profile_options.(ProfileOptionKey.SILENT.value)
-            printOptiProfilerMessage('INFO', sprintf('Error occurred when writing the report to %s.', path_report));
+            printOptiProfilerMessage('INFO', sprintf('Error occurred when writing the report to %s.', pathForLog(path_report)));
             printOptiProfilerMessage('INFO', sprintf('Error message: %s', shortenMessageForLog(ME.message)));
         end
     end

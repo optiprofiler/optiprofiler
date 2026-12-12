@@ -44,7 +44,8 @@ classdef TestReadmeEntries < matlab.unittest.TestCase
             fprintf(fid, '%s', code);
         end
         function names = listed(readme)
-            % The names in the first column of a README table; a name that fills its column continues below.
+            % The names in the first column of a README table. A name that is longer than its column
+            % stands alone on a line, whole, and its type and description follow on the next line.
             rows = strsplit(fileread(readme), newline);
             header = find(startsWith(rows, 'File/Folder Name'), 1);
             type_column = strfind(rows{header}, 'Type');
@@ -59,9 +60,10 @@ classdef TestReadmeEntries < matlab.unittest.TestCase
                 name = strtrim(row(1:type_column - 1));
                 kind = strtrim(row(type_column:description_column - 1));
                 if ismember(kind, {'File', 'Folder'})
+                    if isempty(name)
+                        name = strtrim(rows{i - 1});
+                    end
                     names{end + 1} = name; %#ok<AGROW>
-                elseif ~isempty(name) && isempty(kind) && ~isempty(names)
-                    names{end} = [names{end}, name];
                 end
             end
             names = sort(names);
@@ -116,9 +118,18 @@ classdef TestReadmeEntries < matlab.unittest.TestCase
                 for j = header + 2:notes - 1
                     row = rows{j};
                     if isempty(strtrim(row)), continue; end
+                    testCase.verifyEmpty(strfind(row, remarks{i}), row);
+                    % A name that is longer than its column stands alone on a line; the row below it
+                    % has no name and gives its type.
+                    below = rows{j + 1};
+                    below(end + 1:description_column) = ' ';
+                    if numel(row) > type_column - 3 && isempty(strtrim(below(1:type_column - 1))) ...
+                            && ismember(strtrim(below(type_column:description_column - 1)), {'File', 'Folder'})
+                        testCase.verifyFalse(any(isspace(row)), row);
+                        continue;
+                    end
                     row(end + 1:description_column) = ' ';
                     testCase.verifyTrue(ismember(strtrim(row(type_column:description_column - 1)), {'File', 'Folder', ''}), row);
-                    testCase.verifyEmpty(strfind(row, remarks{i}), row);
                 end
                 testCase.verifyTrue(any(contains(rows(notes:end), remarks{i})));
                 testCase.verifyEqual(TestReadmeEntries.listed(fullfile(experiment, 'README.txt')), TestReadmeEntries.existing(experiment));

@@ -1164,7 +1164,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             addToReadme(path_readme_feature, 'test_log', 'Folder, containing log files and other useful experimental data.');
         catch ME
             if ~profile_options.(ProfileOptionKey.SILENT.value)
-                printOptiProfilerMessage('INFO', sprintf("Failed to create the README.txt file for folder '%s'.", path_stamp));
+                printOptiProfilerMessage('INFO', sprintf("Failed to create the README.txt file for folder '%s'.", pathForLog(path_stamp)));
                 printOptiProfilerMessage('INFO', sprintf('Error message: %s', shortenMessageForLog(ME.message)));
             end
         end
@@ -1182,7 +1182,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 copyfile(calling_script.file, path_log);
                 if ~profile_options.(ProfileOptionKey.SILENT.value)
                     fprintf('\n');
-                    printOptiProfilerMessage('INFO', sprintf('The script or function that calls `benchmark` function is copied to: %s', path_log));
+                    printOptiProfilerMessage('INFO', sprintf('The script or function that calls `benchmark` function is copied to: %s', pathForLog(path_log)));
                 end
                 [~, script_name, script_ext] = fileparts(calling_script.file);
                 addToReadme(path_readme_log, [script_name, script_ext], 'File, the script or function that calls `benchmark` function.');
@@ -1281,7 +1281,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 rmdir(path_hist_plots, 's');
                 if ~profile_options.(ProfileOptionKey.SILENT.value)
                     fprintf('\n');
-                    printOptiProfilerMessage('INFO', sprintf('Detailed results stored in: %s', path_stamp));
+                    printOptiProfilerMessage('INFO', sprintf('Detailed results stored in: %s', pathForLog(path_stamp)));
                 end
             catch
             end
@@ -1572,7 +1572,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         % The raw archive (if requested) is saved; no profile or score is
         % produced from a failed merit. The caller records the error.
         if ~profile_options.(ProfileOptionKey.SILENT.value) && ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
-            printOptiProfilerMessage('ERROR', sprintf('The solver results were saved in %s. Reload them with a corrected merit_fun.', path_log));
+            printOptiProfilerMessage('ERROR', sprintf('The solver results were saved in %s. Reload them with a corrected merit_fun.', pathForLog(path_log)));
         end
         throw(merit_failure);
     end
@@ -1592,7 +1592,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             if ~profile_options.(ProfileOptionKey.SILENT.value)
                 printOptiProfilerMessage('INFO', sprintf("Sequentially drawing history plots for problems from the problem library '%s'.", results_plib.plib));
                 printOptiProfilerMessage('INFO', 'This may take a while if there are many problems solved from this problem library.');
-                printOptiProfilerMessage('INFO', sprintf('The history plots for each problem will be saved in: %s', fullfile(path_hist_plots, results_plib.plib)));
+                printOptiProfilerMessage('INFO', sprintf('The history plots for each problem will be saved in: %s', pathForLog(fullfile(path_hist_plots, results_plib.plib))));
                 fprintf('\n');
             end
             % Create directory to store the history plots for each problem library.
@@ -2354,7 +2354,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             % user's own summary.pdf. Leave that file untouched.
             printOptiProfilerMessage('WARNING', sprintf(['%s has no matching OptiProfiler record and may be a user file, so ', ...
                 'it is left unchanged and the combined summary of the latest runs is not updated. Move or delete it to let ', ...
-                'OptiProfiler maintain it again. The summary of this run is in %s.'], path_aggregate, path_stamp));
+                'OptiProfiler maintain it again. The summary of this run is in %s.'], pathForLog(path_aggregate), pathForLog(path_stamp)));
             if ~isempty(eval_report), eval_report.recordRendering('failed', struct('scope', 'summary_pdf_aggregate'), 'summary_pdf_not_owned'); end
         end
         try
@@ -2381,7 +2381,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             % backend diagnostics and provide a visible current-run fallback.
             printOptiProfilerMessage('WARNING', sprintf('Could not merge the summary PDFs: %s', ME.message));
             if isfile(fullfile(path_staging, 'summary.pdf'))
-                printOptiProfilerMessage('WARNING', sprintf('Completed unpublished summary retained at: %s', fullfile(path_staging, 'summary.pdf')));
+                printOptiProfilerMessage('WARNING', sprintf('Completed unpublished summary retained at: %s', pathForLog(fullfile(path_staging, 'summary.pdf'))));
             end
             writeGraphicsIndex(path_stamp, ['PDF aggregation failed; individual plots are available below. ', ME.message]);
             fid = fopen(fullfile(path_log, 'pdf_merge_failure.txt'), 'w');
@@ -2412,20 +2412,20 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
             fprintf('\n**********************************************************************\n');
             if isfile(fullfile(path_stamp, 'summary.html'))
-                printOptiProfilerMessage('INFO', sprintf('Plot summary/index is saved as: %s', fullfile(path_stamp, 'summary.html')));
+                printOptiProfilerMessage('INFO', sprintf('Plot summary/index is saved as: %s', pathForLog(fullfile(path_stamp, 'summary.html'))));
             elseif exist('summary_name', 'var') && isfile(fullfile(path_stamp, [summary_name, '.pdf']))
-                printOptiProfilerMessage('INFO', sprintf('Summary PDF of the profiles is saved as: %s', fullfile(path_stamp, [summary_name, '.pdf'])));
+                printOptiProfilerMessage('INFO', sprintf('Summary PDF of the profiles is saved as: %s', pathForLog(fullfile(path_stamp, [summary_name, '.pdf']))));
             end
             fprintf('\n');
             if native_graphics
-                printOptiProfilerMessage('INFO', sprintf('Single profiles are stored in: %s', fullfile(path_stamp, 'detailed_profiles')));
+                printOptiProfilerMessage('INFO', sprintf('Single profiles are stored in: %s', pathForLog(fullfile(path_stamp, 'detailed_profiles'))));
             else
-                printOptiProfilerMessage('INFO', sprintf('Portable profiles are stored in: %s', path_stamp));
+                printOptiProfilerMessage('INFO', sprintf('Portable profiles are stored in: %s', pathForLog(path_stamp)));
             end
             fprintf('\n');
-            printOptiProfilerMessage('INFO', sprintf('Report of the experiment is saved as: %s', path_report));
+            printOptiProfilerMessage('INFO', sprintf('Report of the experiment is saved as: %s', pathForLog(path_report)));
             fprintf('\n');
-            printOptiProfilerMessage('INFO', sprintf('Check the README file for more information about the experiment and the results: %s', path_readme_feature));
+            printOptiProfilerMessage('INFO', sprintf('Check the README file for more information about the experiment and the results: %s', pathForLog(path_readme_feature)));
             fprintf('\n***********************************************************************\n');
         end
     end

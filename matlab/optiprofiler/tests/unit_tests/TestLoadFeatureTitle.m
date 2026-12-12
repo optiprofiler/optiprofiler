@@ -80,7 +80,7 @@ classdef TestLoadFeatureTitle < matlab.unittest.TestCase
             assert(isscalar(titles), 'Expected one summary title.');
             in_title = regexp(strrep(titles{1}, '\', ''), '^Profiles with ``(.*)'''' feature$', 'tokens', 'once');
 
-            % The README is a table; a long file name wraps below the first column, beside the description.
+            % The README is a table; a long file name stands on a line of its own, above its description.
             pdf = dir(fullfile(options.savepath, '**', 'summary_*.pdf'));
             assert(isscalar(pdf), 'Expected one summary PDF.');
             experiment = pdf.folder;
