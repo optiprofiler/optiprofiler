@@ -642,10 +642,18 @@ class _StageRuntime:
             # Orthogonal rotation does not change the singular values; n=1 has cond(A)=1.
             log_condition_number = np.sqrt(self._options[FeatureOption.CONDITION_FACTOR] * problem.n / 2)
             power = np.linspace(-log_condition_number/2, log_condition_number/2, problem.n)
-            A = np.diag(2**power) @ q.T
-            inv = q @ np.diag(2**(-power))
-            # Built here, so consistent by construction; a huge condition
-            # factor can still overflow or be singular to working precision.
+            with np.errstate(over='ignore', invalid='ignore'):
+                A = np.diag(2**power) @ q.T
+                inv = q @ np.diag(2**(-power))
+            # A huge condition factor overflows: name the option, which the check of the
+            # transformation below cannot do.
+            if not (np.all(np.isfinite(A)) and np.all(np.isfinite(inv))):
+                raise ValueError(f'Option `condition_factor` = {self._options[FeatureOption.CONDITION_FACTOR]:g} is too '
+                                 f'large for a problem of dimension {problem.n}: the entries of the transformation must be '
+                                 f'finite, but its condition number, 2**sqrt(condition_factor * n / 2) = '
+                                 f'2**{log_condition_number:g}, overflows.')
+            # Built here, so consistent by construction; a large condition
+            # factor can still be singular to working precision.
             A, b, inv = _checked_affine(A, b, inv, problem.n, supplied=False)
         return A, b, inv
 

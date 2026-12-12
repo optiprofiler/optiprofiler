@@ -387,3 +387,12 @@ def test_modifiers_of_the_custom_feature_that_return_the_right_things_work(tmp_p
     featured = FeaturedProblem(Problem(lambda x: float(x @ x), [2.0, 1.0]),
                                Feature('custom', mod_bounds=lambda rng, problem: [np.full(2, -10.0), np.full(2, 10.0)]), 10, 0)
     assert featured.xl.tolist() == [-10.0, -10.0] and featured.xu.tolist() == [10.0, 10.0]
+
+
+def test_a_condition_factor_that_overflows_is_named(tmp_path):
+    with pytest.raises(ValueError, match=r'Option `condition_factor` = 1.18059e\+21 is too large for a problem of dimension 2: '
+                                         r'the entries of the transformation must be finite, but its condition number, '
+                                         r'2\*\*sqrt\(condition_factor \* n / 2\) = 2\*\*3.43597e\+10, overflows'):
+        run(tmp_path, feature_name='linearly_transformed', condition_factor=2.0 ** 70)
+    assert not CALLS
+    assert run(tmp_path, feature_name='linearly_transformed', condition_factor=4)[0].shape == (2,)
