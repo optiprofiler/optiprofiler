@@ -35,15 +35,25 @@ function writeCurveSvg(file, panels, heading)
         end
         if isfield(p,'include_zero') && p.include_zero, ys=[ys,0]; end
         [xmin,xmax,xscale] = limits(xs); [ymin,ymax,yscale] = limits(ys);
+        if isfield(p,'ylim') && numel(p.ylim)==2
+            % The caller fixes the range of the axis (a profile goes from 0 to 1).
+            ymin=p.ylim(1); ymax=p.ylim(2); yscale=max(abs(p.ylim));
+        end
         fprintf(fid, '<rect x="%.5g" y="%.5g" width="%g" height="%g" fill="none" stroke="#888"/>\n', left, top, w, h);
         if isfield(p,'include_zero') && p.include_zero
             zero_y=top+h*(1-(-ymin/yscale)/(ymax/yscale-ymin/yscale));
             fprintf(fid,'<line x1="%g" x2="%g" y1="%.5g" y2="%.5g" stroke="#aaa" stroke-dasharray="4 3"/>\n',left,left+w,zero_y,zero_y);
         end
-        for t = 0:4
-            fraction = t/4;
-            textAt(fid, left+w*fraction, top+h+20, sprintf('%.4g', (1-fraction)*xmin+fraction*xmax), 11, 'middle');
-            textAt(fid, left-8, top+h*(1-fraction)+4, sprintf('%.4g', (1-fraction)*ymin+fraction*ymax), 11, 'end');
+        % Ticks at round values inside the range, each at its place on the axis.
+        ticks = roundTicks(xmin, xmax);
+        for t = 1:numel(ticks)
+            fraction = (ticks(t)/xscale-xmin/xscale)/(xmax/xscale-xmin/xscale);
+            textAt(fid, left+w*fraction, top+h+20, sprintf('%.4g', ticks(t)), 11, 'middle');
+        end
+        ticks = roundTicks(ymin, ymax);
+        for t = 1:numel(ticks)
+            fraction = (ticks(t)/yscale-ymin/yscale)/(ymax/yscale-ymin/yscale);
+            textAt(fid, left-8, top+h*(1-fraction)+4, sprintf('%.4g', ticks(t)), 11, 'end');
         end
         textAt(fid, left+w/2, top+h+43, p.xlabel, 12, 'middle');
         textAt(fid, left, top-12, p.ylabel, 12, 'start');
@@ -97,6 +107,29 @@ function lines=wrapLegend(value)
     value=char(string(value)); value=strrep(value,newline,' ');
     starts=1:60:max(1,numel(value)); lines=cell(1,numel(starts));
     for k=1:numel(starts), lines{k}=value(starts(k):min(end,starts(k)+59)); end
+end
+
+function ticks = roundTicks(lo, hi)
+    % Ticks at multiples of 1, 2 or 5 times a power of ten inside [lo, hi], with at most six steps
+    % between the ends (0, 0.2, ..., 1 for a profile). A range that has no such step (it is not
+    % finite, empty, or too narrow for floating-point numbers) is labelled at its two ends.
+    ticks = [lo, hi];
+    sixth = hi/6 - lo/6;
+    if ~(isfinite(lo) && isfinite(hi) && sixth > 0)
+        return;
+    end
+    candidates = [1, 2, 5, 10] * 10^floor(log10(sixth));
+    step = candidates(find(hi./candidates - lo./candidates <= 6 + 1e-9, 1));
+    if isempty(step) || ~isfinite(step) || step <= 0
+        return;
+    end
+    first = ceil(lo/step - 1e-9);
+    last = floor(hi/step + 1e-9);
+    if ~(isfinite(first) && isfinite(last)) || last < first
+        return;
+    end
+    % Adding zero turns the negative zero of a rounded limit into zero ("-0" was written at the origin).
+    ticks = (first:last) * step + 0;
 end
 
 function [lo,hi,scale] = limits(values)
