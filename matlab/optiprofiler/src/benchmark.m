@@ -197,7 +197,11 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - n_jobs: the number of parallel jobs to run the test. Default is a
 %         conservative number of workers, chosen as about half of the
 %         available workers (at least 2 when more than one worker is
-%         available).
+%         available). With `n_jobs` equal to 1 the problems are solved
+%         sequentially and the Parallel Computing Toolbox is not used. When
+%         the toolbox is not installed, or cannot be used (for example
+%         because no licence can be checked out), the problems are solved
+%         sequentially as well, with a warning.
 %       - normalized_scores: whether to normalize the scores of the solvers by
 %         the maximum score of the solvers. Default is true.
 %       - project_x0: whether to project the initial point to the feasible set.
