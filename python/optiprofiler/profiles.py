@@ -84,7 +84,13 @@ def _report_export(report, export, *args, **kwargs):
 def _reserve_experiment_directory(path_out, solver_names, problem_options,
                                   feature_stamp, time_stamp):
     """Exclusively create a run directory, without consuming any random state."""
-    path_out.mkdir(parents=True, exist_ok=True)
+    try:
+        path_out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        # The options are checked without creating anything; a folder that cannot be written
+        # shows itself here, before any solver runs.
+        raise ValueError(f'The folder of the results cannot be created (options {ProfileOption.SAVEPATH.value} and '
+                         f'{ProfileOption.BENCHMARK_ID.value}): {exc}') from exc
     collision = 0
     while True:
         run_id = time_stamp if collision == 0 else f'{time_stamp}_{collision:03d}'
@@ -1159,10 +1165,11 @@ def _benchmark(
     if not isinstance(feature_name, str):
         raise ValueError(f'Unknown feature name: {feature_name}.')
 
-    # Process the problem if provided.
-    has_single_problem = kwargs.get('problem') is not None
-    if has_single_problem:
-        problem = kwargs.pop('problem')
+    # Process the problem if provided. `problem=None` is the same as no problem.
+    problem = kwargs.pop('problem', None)
+    has_single_problem = problem is not None
+    if has_single_problem and not isinstance(problem, Problem):
+        raise TypeError(f'Option `problem` must be an instance of the class Problem, not {type(problem).__name__}.')
 
     # Get the different options from the keyword arguments.
     feature_options = {}
@@ -1196,6 +1203,9 @@ def _benchmark(
 
     # Whether to load the existing results.
     is_load = ProfileOption.LOAD in profile_options and profile_options[ProfileOption.LOAD] is not None
+    if solvers is None and not is_load:
+        # `load` is given, but as None or as an empty string, which both mean "do not load".
+        raise ValueError('Either solvers or the \'load\' option must be given.')
     if is_load and has_single_problem:
         raise ValueError('Options `load` and `problem` cannot be used together: `load` replots a saved '
                          'experiment without running any solver, while `problem` runs the solvers on '

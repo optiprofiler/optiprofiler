@@ -30,6 +30,44 @@ def _is_positive_infinity(value):
     )
 
 
+def _integer_option(options, key, minimum=None, allow_inf=False, name=None):
+    """
+    Normalize the integer option *key* of *options* in place and check its lower bound.
+
+    An integer is a Python or NumPy integer, or a float with an integral value. A boolean is not
+    an integer here: ``True`` given for a count is a mistake, not the number one. With
+    *allow_inf*, positive infinity is accepted and left as it is.
+    """
+    value = options[key]
+    name = key if name is None else name
+    kind = 'an integer or positive np.inf' if allow_inf else 'an integer'
+    if isinstance(value, (bool, np.bool_)):
+        raise TypeError(f'Option {name} must be {kind}, not a boolean.')
+    if allow_inf and _is_positive_infinity(value):
+        return
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        value = int(value)
+    if isinstance(value, np.integer):
+        value = int(value)
+    if not isinstance(value, int):
+        raise TypeError(f'Option {name} must be {kind}.')
+    if minimum is not None and value < minimum:
+        bound = 'at least 1' if minimum == 1 else 'nonnegative'
+        raise ValueError(f'Option {name} must be {bound}' + (' or positive np.inf.' if allow_inf else '.'))
+    options[key] = value
+
+
+def _finite_real(value):
+    """Return *value* as a float if it is a finite real number (a boolean is not), else None."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, float, np.integer, np.floating)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if np.isfinite(number) else None
+
+
 def _get_conservative_default_n_jobs():
     """
     Get a conservative default number of parallel jobs.
@@ -77,6 +115,13 @@ def check_validity_problem_options(problem_options, require_available=True):
             raise ValueError(f'Option {ProblemOption.PLIBS} cannot be an empty list.')
         elif any(not isinstance(plib, str) for plib in problem_options[ProblemOption.PLIBS]):
             raise TypeError(f'Option {ProblemOption.PLIBS} must be a string or a list of strings.')
+        # A library listed twice would be solved twice, and its problems counted twice.
+        plibs = problem_options[ProblemOption.PLIBS]
+        repeated = list(dict.fromkeys(plib for plib in plibs if plibs.count(plib) > 1))
+        if repeated:
+            raise ValueError(f'Option {ProblemOption.PLIBS} must list each problem library once, but '
+                             + ', '.join(repr(plib) for plib in repeated) + (' is' if len(repeated) == 1 else ' are')
+                             + ' given more than once.')
         if require_available:
             all_available_libs = list_problem_libraries(custom_libs_path)
             for plib in problem_options[ProblemOption.PLIBS]:
@@ -127,120 +172,21 @@ def check_validity_problem_options(problem_options, require_available=True):
         if any(t not in 'ubln' for t in problem_options[ProblemOption.PTYPE]):
             raise ValueError(f"Option {ProblemOption.PTYPE} should be a string containing only the characters 'u', 'b', 'l', and 'n'.")
 
-    if ProblemOption.MINDIM in problem_options:
-        if isinstance(problem_options[ProblemOption.MINDIM], (float, np.floating)) and float(problem_options[ProblemOption.MINDIM]).is_integer():
-            problem_options[ProblemOption.MINDIM] = int(problem_options[ProblemOption.MINDIM])
-        if isinstance(problem_options[ProblemOption.MINDIM], np.integer):
-            problem_options[ProblemOption.MINDIM] = int(problem_options[ProblemOption.MINDIM])
-        if not isinstance(problem_options[ProblemOption.MINDIM], int):
-            raise TypeError(f'Option {ProblemOption.MINDIM} must be an integer.')
-        if problem_options[ProblemOption.MINDIM] < 1:
-            raise ValueError(f'Option {ProblemOption.MINDIM} must be at least 1.')
-    if ProblemOption.MAXDIM in problem_options:
-        if not _is_positive_infinity(problem_options[ProblemOption.MAXDIM]):
-            if isinstance(problem_options[ProblemOption.MAXDIM], (float, np.floating)) and float(problem_options[ProblemOption.MAXDIM]).is_integer():
-                problem_options[ProblemOption.MAXDIM] = int(problem_options[ProblemOption.MAXDIM])
-            if isinstance(problem_options[ProblemOption.MAXDIM], np.integer):
-                problem_options[ProblemOption.MAXDIM] = int(problem_options[ProblemOption.MAXDIM])
-            if not isinstance(problem_options[ProblemOption.MAXDIM], int):
-                raise TypeError(f'Option {ProblemOption.MAXDIM} must be an integer or positive np.inf.')
-            if problem_options[ProblemOption.MAXDIM] < 1:
-                raise ValueError(f'Option {ProblemOption.MAXDIM} must be at least 1 or positive np.inf.')
-    if ProblemOption.MINDIM in problem_options and ProblemOption.MAXDIM in problem_options:
-        if problem_options[ProblemOption.MINDIM] > problem_options[ProblemOption.MAXDIM]:
-            raise ValueError(f'Option {ProblemOption.MINDIM} cannot be larger than option {ProblemOption.MAXDIM}.')
-
-    if ProblemOption.MINB in problem_options:
-        if isinstance(problem_options[ProblemOption.MINB], (float, np.floating)) and float(problem_options[ProblemOption.MINB]).is_integer():
-            problem_options[ProblemOption.MINB] = int(problem_options[ProblemOption.MINB])
-        if isinstance(problem_options[ProblemOption.MINB], np.integer):
-            problem_options[ProblemOption.MINB] = int(problem_options[ProblemOption.MINB])
-        if not isinstance(problem_options[ProblemOption.MINB], int):
-            raise TypeError(f'Option {ProblemOption.MINB} must be an integer.')
-        if problem_options[ProblemOption.MINB] < 0:
-            raise ValueError(f'Option {ProblemOption.MINB} must be nonnegative.')
-    if ProblemOption.MAXB in problem_options:
-        if not _is_positive_infinity(problem_options[ProblemOption.MAXB]):
-            if isinstance(problem_options[ProblemOption.MAXB], (float, np.floating)) and float(problem_options[ProblemOption.MAXB]).is_integer():
-                problem_options[ProblemOption.MAXB] = int(problem_options[ProblemOption.MAXB])
-            if isinstance(problem_options[ProblemOption.MAXB], np.integer):
-                problem_options[ProblemOption.MAXB] = int(problem_options[ProblemOption.MAXB])
-            if not isinstance(problem_options[ProblemOption.MAXB], int):
-                raise TypeError(f'Option {ProblemOption.MAXB} must be an integer or positive np.inf.')
-            if problem_options[ProblemOption.MAXB] < 0:
-                raise ValueError(f'Option {ProblemOption.MAXB} must be nonnegative or positive np.inf.')
-    if ProblemOption.MINB in problem_options and ProblemOption.MAXB in problem_options:
-        if problem_options[ProblemOption.MINB] > problem_options[ProblemOption.MAXB]:
-            raise ValueError(f'Option {ProblemOption.MINB} cannot be larger than option {ProblemOption.MAXB}.')
-
-    if ProblemOption.MINLCON in problem_options:
-        if isinstance(problem_options[ProblemOption.MINLCON], (float, np.floating)) and float(problem_options[ProblemOption.MINLCON]).is_integer():
-            problem_options[ProblemOption.MINLCON] = int(problem_options[ProblemOption.MINLCON])
-        if isinstance(problem_options[ProblemOption.MINLCON], np.integer):
-            problem_options[ProblemOption.MINLCON] = int(problem_options[ProblemOption.MINLCON])
-        if not isinstance(problem_options[ProblemOption.MINLCON], int):
-            raise TypeError(f'Option {ProblemOption.MINLCON} must be an integer.')
-        if problem_options[ProblemOption.MINLCON] < 0:
-            raise ValueError(f'Option {ProblemOption.MINLCON} must be nonnegative.')
-    if ProblemOption.MAXLCON in problem_options:
-        if not _is_positive_infinity(problem_options[ProblemOption.MAXLCON]):
-            if isinstance(problem_options[ProblemOption.MAXLCON], (float, np.floating)) and float(problem_options[ProblemOption.MAXLCON]).is_integer():
-                problem_options[ProblemOption.MAXLCON] = int(problem_options[ProblemOption.MAXLCON])
-            if isinstance(problem_options[ProblemOption.MAXLCON], np.integer):
-                problem_options[ProblemOption.MAXLCON] = int(problem_options[ProblemOption.MAXLCON])
-            if not isinstance(problem_options[ProblemOption.MAXLCON], int):
-                raise TypeError(f'Option {ProblemOption.MAXLCON} must be an integer or positive np.inf.')
-            if problem_options[ProblemOption.MAXLCON] < 0:
-                raise ValueError(f'Option {ProblemOption.MAXLCON} must be nonnegative or positive np.inf.')
-    if ProblemOption.MINLCON in problem_options and ProblemOption.MAXLCON in problem_options:
-        if problem_options[ProblemOption.MINLCON] > problem_options[ProblemOption.MAXLCON]:
-            raise ValueError(f'Option {ProblemOption.MINLCON} cannot be larger than option {ProblemOption.MAXLCON}.')
-
-    if ProblemOption.MINNLCON in problem_options:
-        if isinstance(problem_options[ProblemOption.MINNLCON], (float, np.floating)) and float(problem_options[ProblemOption.MINNLCON]).is_integer():
-            problem_options[ProblemOption.MINNLCON] = int(problem_options[ProblemOption.MINNLCON])
-        if isinstance(problem_options[ProblemOption.MINNLCON], np.integer):
-            problem_options[ProblemOption.MINNLCON] = int(problem_options[ProblemOption.MINNLCON])
-        if not isinstance(problem_options[ProblemOption.MINNLCON], int):
-            raise TypeError(f'Option {ProblemOption.MINNLCON} must be an integer.')
-        if problem_options[ProblemOption.MINNLCON] < 0:
-            raise ValueError(f'Option {ProblemOption.MINNLCON} must be nonnegative.')
-    if ProblemOption.MAXNLCON in problem_options:
-        if not _is_positive_infinity(problem_options[ProblemOption.MAXNLCON]):
-            if isinstance(problem_options[ProblemOption.MAXNLCON], (float, np.floating)) and float(problem_options[ProblemOption.MAXNLCON]).is_integer():
-                problem_options[ProblemOption.MAXNLCON] = int(problem_options[ProblemOption.MAXNLCON])
-            if isinstance(problem_options[ProblemOption.MAXNLCON], np.integer):
-                problem_options[ProblemOption.MAXNLCON] = int(problem_options[ProblemOption.MAXNLCON])
-            if not isinstance(problem_options[ProblemOption.MAXNLCON], int):
-                raise TypeError(f'Option {ProblemOption.MAXNLCON} must be an integer or positive np.inf.')
-            if problem_options[ProblemOption.MAXNLCON] < 0:
-                raise ValueError(f'Option {ProblemOption.MAXNLCON} must be nonnegative or positive np.inf.')
-    if ProblemOption.MINNLCON in problem_options and ProblemOption.MAXNLCON in problem_options:
-        if problem_options[ProblemOption.MINNLCON] > problem_options[ProblemOption.MAXNLCON]:
-            raise ValueError(f'Option {ProblemOption.MINNLCON} cannot be larger than option {ProblemOption.MAXNLCON}.')
-
-    if ProblemOption.MINCON in problem_options:
-        if isinstance(problem_options[ProblemOption.MINCON], (float, np.floating)) and float(problem_options[ProblemOption.MINCON]).is_integer():
-            problem_options[ProblemOption.MINCON] = int(problem_options[ProblemOption.MINCON])
-        if isinstance(problem_options[ProblemOption.MINCON], np.integer):
-            problem_options[ProblemOption.MINCON] = int(problem_options[ProblemOption.MINCON])
-        if not isinstance(problem_options[ProblemOption.MINCON], int):
-            raise TypeError(f'Option {ProblemOption.MINCON} must be an integer.')
-        if problem_options[ProblemOption.MINCON] < 0:
-            raise ValueError(f'Option {ProblemOption.MINCON} must be nonnegative.')
-    if ProblemOption.MAXCON in problem_options:
-        if not _is_positive_infinity(problem_options[ProblemOption.MAXCON]):
-            if isinstance(problem_options[ProblemOption.MAXCON], (float, np.floating)) and float(problem_options[ProblemOption.MAXCON]).is_integer():
-                problem_options[ProblemOption.MAXCON] = int(problem_options[ProblemOption.MAXCON])
-            if isinstance(problem_options[ProblemOption.MAXCON], np.integer):
-                problem_options[ProblemOption.MAXCON] = int(problem_options[ProblemOption.MAXCON])
-            if not isinstance(problem_options[ProblemOption.MAXCON], int):
-                raise TypeError(f'Option {ProblemOption.MAXCON} must be an integer or positive np.inf.')
-            if problem_options[ProblemOption.MAXCON] < 0:
-                raise ValueError(f'Option {ProblemOption.MAXCON} must be nonnegative or positive np.inf.')
-    if ProblemOption.MINCON in problem_options and ProblemOption.MAXCON in problem_options:
-        if problem_options[ProblemOption.MINCON] > problem_options[ProblemOption.MAXCON]:
-            raise ValueError(f'Option {ProblemOption.MINCON} cannot be larger than option {ProblemOption.MAXCON}.')
+    # The integer options of the selection. A lower bound may be an integer; an upper bound may
+    # also be positive infinity.
+    for lower, upper, minimum in (
+            (ProblemOption.MINDIM, ProblemOption.MAXDIM, 1),
+            (ProblemOption.MINB, ProblemOption.MAXB, 0),
+            (ProblemOption.MINLCON, ProblemOption.MAXLCON, 0),
+            (ProblemOption.MINNLCON, ProblemOption.MAXNLCON, 0),
+            (ProblemOption.MINCON, ProblemOption.MAXCON, 0)):
+        if lower in problem_options:
+            _integer_option(problem_options, lower, minimum)
+        if upper in problem_options:
+            _integer_option(problem_options, upper, minimum, allow_inf=True)
+        if lower in problem_options and upper in problem_options:
+            if problem_options[lower] > problem_options[upper]:
+                raise ValueError(f'Option {lower} cannot be larger than option {upper}.')
 
     if ProblemOption.EXCLUDELIST in problem_options:
         if not isinstance(problem_options[ProblemOption.EXCLUDELIST], list):
@@ -267,25 +213,13 @@ def check_validity_profile_options(solvers, profile_options):
     if ProfileOption.N_RUNS in profile_options:
         profile_options[ProfileOption.N_RUNS] = validate_n_runs(profile_options[ProfileOption.N_RUNS])
     if ProfileOption.N_JOBS in profile_options:
-        if isinstance(profile_options[ProfileOption.N_JOBS], (float, np.floating)) and float(profile_options[ProfileOption.N_JOBS]).is_integer():
-            profile_options[ProfileOption.N_JOBS] = int(profile_options[ProfileOption.N_JOBS])
-        if isinstance(profile_options[ProfileOption.N_JOBS], np.integer):
-            profile_options[ProfileOption.N_JOBS] = int(profile_options[ProfileOption.N_JOBS])
-        if not isinstance(profile_options[ProfileOption.N_JOBS], int):
-            raise TypeError(f'Option {ProfileOption.N_JOBS} must be an integer.')
+        _integer_option(profile_options, ProfileOption.N_JOBS)
         if profile_options[ProfileOption.N_JOBS] < 1:
             profile_options[ProfileOption.N_JOBS] = 1
             print_log_message('WARNING', f'Option {ProfileOption.N_JOBS} is set to 1 because it cannot be smaller than 1.')
 
     if ProfileOption.SEED in profile_options:
-        if isinstance(profile_options[ProfileOption.SEED], (float, np.floating)) and float(profile_options[ProfileOption.SEED]).is_integer():
-            profile_options[ProfileOption.SEED] = int(profile_options[ProfileOption.SEED])
-        if isinstance(profile_options[ProfileOption.SEED], np.integer):
-            profile_options[ProfileOption.SEED] = int(profile_options[ProfileOption.SEED])
-        if not isinstance(profile_options[ProfileOption.SEED], int):
-            raise TypeError(f'Option {ProfileOption.SEED} must be an integer.')
-        if profile_options[ProfileOption.SEED] < 0:
-            raise ValueError(f'Option {ProfileOption.SEED} must be nonnegative.')
+        _integer_option(profile_options, ProfileOption.SEED, 0)
 
     if ProfileOption.BENCHMARK_ID in profile_options:
         if not isinstance(profile_options[ProfileOption.BENCHMARK_ID], str):
@@ -294,6 +228,10 @@ def check_validity_profile_options(solvers, profile_options):
             raise ValueError(f'Option {ProfileOption.BENCHMARK_ID} cannot be an empty string.')
         if not re.match(r'^[a-zA-Z0-9_.-]+$', profile_options[ProfileOption.BENCHMARK_ID]):
             raise ValueError(f"Option {ProfileOption.BENCHMARK_ID} should be a string satisfying the strict file name requirements (only containing letters, numbers, underscores, hyphens, and dots).")
+        # The option names a folder inside `savepath` ("." is `savepath` itself). A file system
+        # does not take a name of more than 255 characters.
+        if len(profile_options[ProfileOption.BENCHMARK_ID]) > 255:
+            raise ValueError(f'Option {ProfileOption.BENCHMARK_ID} is the name of a folder and cannot have more than 255 characters (it has {len(profile_options[ProfileOption.BENCHMARK_ID])}).')
 
     if ProfileOption.SOLVER_NAMES in profile_options:
         if not isinstance(profile_options[ProfileOption.SOLVER_NAMES], list):
@@ -305,6 +243,9 @@ def check_validity_profile_options(solvers, profile_options):
             raise ValueError(f'Option {ProfileOption.SOLVER_NAMES} must have the same length as the number of solvers ({len(solvers)}).')
         if any(not isinstance(name, str) for name in profile_options[ProfileOption.SOLVER_NAMES]):
             raise TypeError(f'Option {ProfileOption.SOLVER_NAMES} must be a list of strings.')
+        # A name without any visible character leaves a curve without a label in the legends.
+        if any(not name.strip() for name in profile_options[ProfileOption.SOLVER_NAMES]):
+            raise ValueError(f'Option {ProfileOption.SOLVER_NAMES} must give each solver a name that is not empty.')
         # Two solvers with one name cannot be told apart in the legends, in the report or in
         # the saved data.
         names = profile_options[ProfileOption.SOLVER_NAMES]
@@ -347,29 +288,37 @@ def check_validity_profile_options(solvers, profile_options):
             raise TypeError(f'Option {ProfileOption.SAVEPATH} must be a string.')
         if len(profile_options[ProfileOption.SAVEPATH]) == 0:
             raise ValueError(f'Option {ProfileOption.SAVEPATH} cannot be an empty string.')
-        expanded_path = Path(profile_options[ProfileOption.SAVEPATH]).expanduser().resolve()
+        try:
+            expanded_path = Path(profile_options[ProfileOption.SAVEPATH]).expanduser().resolve()
+        except (RuntimeError, OSError, ValueError) as exc:
+            raise ValueError(f'Option {ProfileOption.SAVEPATH} is not a valid path: {exc}') from exc
         profile_options[ProfileOption.SAVEPATH] = str(expanded_path)
-        if not expanded_path.exists():
-            try:
-                expanded_path.mkdir(parents=True, exist_ok=True)
-            except Exception as exc:
-                raise ValueError(f'Option {ProfileOption.SAVEPATH} is not a valid path and cannot be created: {exc}.') from exc
+        # The folder is created when the experiment starts, so that a call rejected by a later
+        # check leaves nothing behind. What can be known now is checked now: the path, or its
+        # nearest existing parent, must be a folder.
+        existing = expanded_path
+        while not existing.exists() and existing != existing.parent:
+            existing = existing.parent
+        if not existing.is_dir():
+            what = 'is not a folder' if existing == expanded_path else f'cannot be created, because {existing} is not a folder'
+            raise ValueError(f'Option {ProfileOption.SAVEPATH} {what}: {expanded_path}')
 
     if ProfileOption.MAX_TOL_ORDER in profile_options:
-        if isinstance(profile_options[ProfileOption.MAX_TOL_ORDER], (float, np.floating)) and float(profile_options[ProfileOption.MAX_TOL_ORDER]).is_integer():
-            profile_options[ProfileOption.MAX_TOL_ORDER] = int(profile_options[ProfileOption.MAX_TOL_ORDER])
-        if isinstance(profile_options[ProfileOption.MAX_TOL_ORDER], np.integer):
-            profile_options[ProfileOption.MAX_TOL_ORDER] = int(profile_options[ProfileOption.MAX_TOL_ORDER])
-        if not isinstance(profile_options[ProfileOption.MAX_TOL_ORDER], int):
-            raise TypeError(f'Option {ProfileOption.MAX_TOL_ORDER.value} must be an integer.')
+        _integer_option(profile_options, ProfileOption.MAX_TOL_ORDER, name=ProfileOption.MAX_TOL_ORDER.value)
         if profile_options[ProfileOption.MAX_TOL_ORDER] <= 0 or profile_options[ProfileOption.MAX_TOL_ORDER] > 16:
             raise ValueError(f'Option {ProfileOption.MAX_TOL_ORDER.value} must be a positive integer not larger than 16.')
 
     if ProfileOption.MAX_EVAL_FACTOR in profile_options:
-        if isinstance(profile_options[ProfileOption.MAX_EVAL_FACTOR], bool) or not isinstance(profile_options[ProfileOption.MAX_EVAL_FACTOR], (float, int)):
+        factor = profile_options[ProfileOption.MAX_EVAL_FACTOR]
+        if isinstance(factor, (bool, np.bool_)) or not isinstance(factor, (float, int, np.integer, np.floating)):
             raise TypeError(f'Option {ProfileOption.MAX_EVAL_FACTOR.value} must be a float or an integer.')
-        if not np.isfinite(profile_options[ProfileOption.MAX_EVAL_FACTOR]) or profile_options[ProfileOption.MAX_EVAL_FACTOR] <= 0:
+        if _finite_real(factor) is None or factor <= 0:
             raise ValueError(f'Option {ProfileOption.MAX_EVAL_FACTOR.value} must be finite and positive.')
+        # NumPy scalars are accepted; the option is kept as a Python number.
+        if isinstance(factor, np.integer):
+            profile_options[ProfileOption.MAX_EVAL_FACTOR] = int(factor)
+        elif isinstance(factor, np.floating):
+            profile_options[ProfileOption.MAX_EVAL_FACTOR] = float(factor)
 
     if ProfileOption.MERIT_FUN in profile_options:
         if not callable(profile_options[ProfileOption.MERIT_FUN]):
@@ -426,7 +375,8 @@ def check_validity_profile_options(solvers, profile_options):
             profile_options[ProfileOption.SOLVER_VERBOSE] = int(profile_options[ProfileOption.SOLVER_VERBOSE])
         if isinstance(profile_options[ProfileOption.SOLVER_VERBOSE], np.integer):
             profile_options[ProfileOption.SOLVER_VERBOSE] = int(profile_options[ProfileOption.SOLVER_VERBOSE])
-        if not isinstance(profile_options[ProfileOption.SOLVER_VERBOSE], int):
+        # A boolean is not a level of verbosity.
+        if isinstance(profile_options[ProfileOption.SOLVER_VERBOSE], bool) or not isinstance(profile_options[ProfileOption.SOLVER_VERBOSE], int):
             raise TypeError(f'Option {ProfileOption.SOLVER_VERBOSE} must be 0, 1, or 2.')
         if profile_options[ProfileOption.SOLVER_VERBOSE] < 0 or profile_options[ProfileOption.SOLVER_VERBOSE] > 2:
             raise ValueError(f'Option {ProfileOption.SOLVER_VERBOSE} must be 0, 1, or 2.')
@@ -459,7 +409,7 @@ def check_validity_profile_options(solvers, profile_options):
                 profile_options[ProfileOption.LOAD] = None
 
     if ProfileOption.SOLVERS_TO_LOAD in profile_options:
-        if ProfileOption.LOAD not in profile_options or ProfileOption.LOAD is None:
+        if profile_options.get(ProfileOption.LOAD) is None:
             raise ValueError(f'Option {ProfileOption.SOLVERS_TO_LOAD} cannot be used if option {ProfileOption.LOAD} is not set or is None.')
         if not isinstance(profile_options[ProfileOption.SOLVERS_TO_LOAD], list):
             raise TypeError(f'Option {ProfileOption.SOLVERS_TO_LOAD} must be a list of integers.')
@@ -473,7 +423,7 @@ def check_validity_profile_options(solvers, profile_options):
                 profile_options[ProfileOption.SOLVERS_TO_LOAD][i] = int(profile_options[ProfileOption.SOLVERS_TO_LOAD][i])
             if isinstance(profile_options[ProfileOption.SOLVERS_TO_LOAD][i], np.integer):
                 profile_options[ProfileOption.SOLVERS_TO_LOAD][i] = int(profile_options[ProfileOption.SOLVERS_TO_LOAD][i])
-            if not isinstance(profile_options[ProfileOption.SOLVERS_TO_LOAD][i], int):
+            if isinstance(profile_options[ProfileOption.SOLVERS_TO_LOAD][i], bool) or not isinstance(profile_options[ProfileOption.SOLVERS_TO_LOAD][i], int):
                 raise TypeError(f'All elements of option {ProfileOption.SOLVERS_TO_LOAD} must be integers.')
             if profile_options[ProfileOption.SOLVERS_TO_LOAD][i] < 0:
                 raise ValueError(f'All elements of option {ProfileOption.SOLVERS_TO_LOAD} must be nonnegative.')
@@ -512,10 +462,12 @@ def check_validity_profile_options(solvers, profile_options):
         if len(profile_options[ProfileOption.LINE_WIDTHS]) == 0:
             raise ValueError(f'Option {ProfileOption.LINE_WIDTHS} cannot be an empty list.')
         for i in range(len(profile_options[ProfileOption.LINE_WIDTHS])):
-            if not isinstance(profile_options[ProfileOption.LINE_WIDTHS][i], (float, int)):
+            width = profile_options[ProfileOption.LINE_WIDTHS][i]
+            if isinstance(width, (bool, np.bool_)) or not isinstance(width, (float, int, np.integer, np.floating)):
                 raise TypeError(f'All elements of option {ProfileOption.LINE_WIDTHS} must be floats or integers.')
-            if profile_options[ProfileOption.LINE_WIDTHS][i] <= 0:
-                raise ValueError(f'All elements of option {ProfileOption.LINE_WIDTHS} must be positive.')
+            # A width that is not finite cannot be written to a figure file.
+            if _finite_real(width) is None or width <= 0:
+                raise ValueError(f'All elements of option {ProfileOption.LINE_WIDTHS} must be positive and finite.')
 
     if ProfileOption.BAR_COLORS in profile_options:
         if not isinstance(profile_options[ProfileOption.BAR_COLORS], list):
