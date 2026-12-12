@@ -784,6 +784,9 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             if isfield(options, 'problem')
                 problem = options.problem;
                 options = rmfield(options, 'problem');
+                if ~(isa(problem, 'Problem') && isscalar(problem))
+                    error("MATLAB:benchmark:problemNotProblem", "The option `problem` must be a Problem object, not a value of class %s and size %s.", class(problem), mat2str(size(problem)));
+                end
             end
             % If the `load` field is provided, we will not use `solvers`.
             if isfield(options, ProfileOptionKey.LOAD.value) && ~isempty(options.(ProfileOptionKey.LOAD.value))

@@ -15,7 +15,7 @@ function integral = integrate(curve, profile_type, profile_options)
             integrals = weightIntegrals(kernel, curve(1, 1:end-1), diff(curve(1, :)));
             if isempty(integrals)
                 % A constant weight: the arithmetic of the unweighted integral.
-                contribution = diff(curve(1, :)) .* curve(2, 1:end-1) .* kernel(curve(1, 1:end-1));
+                contribution = diff(curve(1, :)) .* curve(2, 1:end-1) .* weightsAt(kernel, curve(1, 1:end-1));
             else
                 contribution = curve(2, 1:end-1) .* integrals;
             end
@@ -44,7 +44,7 @@ function integrals = weightIntegrals(kernel, left, width)
     max_panels = 4096;
     relative_tolerance = 1e-10;
     integrals = [];
-    at_left = kernel(left);
+    at_left = weightsAt(kernel, left);
     if isscalar(at_left)
         at_left = repmat(at_left, size(left));
     end
@@ -76,7 +76,7 @@ function [result, values] = simpson(kernel, left, width, n_panels)
     % Composite Simpson rule with n_panels panels on each interval [left, left + width] (row vectors).
     fractions = linspace(0, 1, 2 * n_panels + 1);
     nodes = left' + width' * fractions;
-    values = kernel(nodes);
+    values = weightsAt(kernel, nodes);
     if isscalar(values)
         values = repmat(values, size(nodes));
     end
@@ -85,6 +85,27 @@ function [result, values] = simpson(kernel, left, width, n_panels)
     weights(2:2:end-1) = 4;
     weights(3:2:end-1) = 2;
     result = width ./ (6 * n_panels) .* (values * weights)';
+end
+
+function values = weightsAt(kernel, nodes)
+    % The values of the weight function at the nodes: real numbers, one for each node or one for
+    % all of them. Anything else (a text, complex numbers, an array of another size) is refused
+    % here with the name of the option; it failed in the arithmetic below, or was used as numbers.
+    values = kernel(nodes);
+    if ~((isnumeric(values) || islogical(values)) && isreal(values) && (isscalar(values) || isequal(size(values), size(nodes))))
+        error("MATLAB:integrate:score_weight_funOutputNotValid", ...
+            "The option `score_weight_fun` must accept an array and return real numbers, one for each point (or one for all); for an array of size %s it returned %s.", ...
+            mat2str(size(nodes)), describeValue(values));
+    end
+end
+
+function text = describeValue(value)
+    % A short description of what a function of the user returned, for an error message.
+    kind = class(value);
+    if isnumeric(value) && ~isreal(value)
+        kind = ['complex ', kind];
+    end
+    text = sprintf('a value of class %s and size %s', kind, mat2str(size(value)));
 end
 
 function rejectNegativeWeights(nodes, values)

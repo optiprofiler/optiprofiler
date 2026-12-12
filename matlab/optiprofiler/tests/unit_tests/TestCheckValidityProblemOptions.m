@@ -42,9 +42,10 @@ classdef TestCheckValidityProblemOptions < matlab.unittest.TestCase
                 checked = checkValidityProblemOptions(upper, profile_options);
                 testCase.verifyEqual(checked.(upper_fields{i}), Inf);
 
+                % A bound of another numeric class is accepted and kept as a double.
                 single_upper = struct(upper_fields{i}, single(Inf));
                 checked = checkValidityProblemOptions(single_upper, profile_options);
-                testCase.verifyEqual(checked.(upper_fields{i}), single(Inf));
+                testCase.verifyEqual(checked.(upper_fields{i}), Inf);
 
                 negative_upper = struct(upper_fields{i}, -Inf);
                 testCase.verifyError(@() checkValidityProblemOptions(negative_upper, profile_options), ...
