@@ -317,10 +317,12 @@ integer-class value must be exactly representable as double.
 ``perturbation_level`` is a nonnegative scalar: MATLAB has no coordinatewise
 vector amplitudes. Logical options accept ``true``/``false`` or numeric 0/1 and
 are stored as logical. Text choices such as ``mesh_type`` are lowercase and
-case-sensitive. Option names are case-insensitive; two spellings of one name
-(``noise_level`` and ``NOISE_LEVEL``) in one struct or name/value list are
-rejected (``MATLAB:Feature:DuplicateOption``) because the configuration would
-be ambiguous. Earlier versions accepted some values that could not describe a
+case-sensitive. In a ``Feature``, option names are case-insensitive; two
+spellings of one name (``noise_level`` and ``NOISE_LEVEL``) in one struct or
+name/value list are rejected (``MATLAB:Feature:DuplicateOption``) because the
+configuration would be ambiguous. The fields of the ``options`` struct of
+``benchmark`` are case-sensitive, as in Python: ``options.NOISE_LEVEL`` is
+rejected as an unknown option. Earlier versions accepted some values that could not describe a
 valid experiment: NaN or infinite magnitudes, any ``perturbation_level``
 (including negative, text or vector values), and integer or single classes that
 then computed in integer or single arithmetic. Saved Features are revalidated
