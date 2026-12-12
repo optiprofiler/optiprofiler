@@ -174,9 +174,10 @@ unfinished solver run or a guarantee against abrupt machine/disk failure.
 Library-selection failures stop with their original diagnostic instead of
 being treated as an empty or unfiltered selection. OptiProfiler restores the
 caller's warning settings on success and exceptions. ``test_log/log.txt`` is
-written with MATLAB's diary, so it records what the Command Window shows; a
-call inside ``evalc``, which turns the diary off, leaves it empty (use
-``silent`` instead to keep the Command Window quiet). OptiProfiler restores the
+written with MATLAB's diary, so it records what the Command Window shows: a
+call inside ``evalc``, which turns the diary off, leaves it empty, and with
+``silent`` set to true it receives no progress information. OptiProfiler
+restores the
 caller's diary (its on/off state and ``DiaryFile``) after writing
 ``test_log/log.txt``, the ``groot`` axes font defaults it sets while drawing
 (a default the caller had not set is removed again), and the order of the
