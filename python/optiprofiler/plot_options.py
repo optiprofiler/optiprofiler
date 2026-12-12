@@ -1,5 +1,6 @@
 """Native Matplotlib styling, kept outside numerical/scoring configuration."""
 import copy
+import shutil
 from collections.abc import Mapping
 
 import matplotlib
@@ -36,6 +37,11 @@ def normalize_plot_options(value):
     # silently label another solver's curve as the current solver.
     if set(result.get('legend', {})) & {'handles', 'labels'}:
         raise ValueError('plot_options.legend cannot replace solver handles or labels; use solver_names instead.')
+    # Without the option, text is rendered with LaTeX exactly when a latex executable is found.
+    # Asking for it where there is none would fail when the first figure is drawn, after the
+    # solvers have run.
+    if result.get('rc', {}).get('text.usetex') is True and shutil.which('latex') is None:
+        raise ValueError("plot_options.rc sets 'text.usetex' to True, but no latex executable was found on the PATH.")
     figure = Figure()
     try:
         with matplotlib.rc_context(result.get('rc', {})):
@@ -43,8 +49,10 @@ def normalize_plot_options(value):
             axes.plot([0, 1], [0, 1], label='validation')
             axes.legend(**result.get('legend', {}))
             apply_plot_options(figure, result)
-    except (AttributeError, TypeError, ValueError) as cause:
-        raise ValueError(f'Invalid native property in plot_options: {cause}') from cause
+    except (AttributeError, KeyError, TypeError, ValueError) as cause:
+        # Matplotlib reports an unknown rc parameter with a KeyError, whose text is quoted.
+        reason = cause.args[0] if isinstance(cause, KeyError) and cause.args else cause
+        raise ValueError(f'Invalid native property in plot_options: {reason}') from cause
     finally:
         figure.clear()
     return result

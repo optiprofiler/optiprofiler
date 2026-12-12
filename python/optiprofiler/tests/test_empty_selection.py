@@ -75,7 +75,7 @@ def test_load_without_problems_warns_and_writes_nothing(tmp_path, monkeypatch, c
     assert scores.size == 0 and profile_scores is None and curves is None
     assert '[WARNING] ' + NOTHING_LOADED in printed(capsys)
     # The checks of the options create `savepath`; nothing is written into it.
-    assert not list((tmp_path / 'loaded').iterdir())
+    assert not (tmp_path / 'loaded').exists()
 
 
 def test_score_only_run_without_problems_warns(tmp_path, capsys, library):
@@ -83,4 +83,4 @@ def test_score_only_run_without_problems_warns(tmp_path, capsys, library):
                        max_tol_order=1, max_eval_factor=2, score_only=True, silent=True, savepath=str(tmp_path / 'results'))[0]
     np.testing.assert_array_equal(scores, [0.0, 0.0])
     assert '[WARNING] ' + NOTHING_SELECTED in printed(capsys)
-    assert not list((tmp_path / 'results').iterdir())
+    assert not (tmp_path / 'results').exists()
