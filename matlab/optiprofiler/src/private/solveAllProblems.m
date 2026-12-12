@@ -1,6 +1,8 @@
-function [results, n_selected] = solveAllProblems(solvers, library, feature, problem_options, profile_options, is_plot, path_hist_plots, eval_report, role, experiment_plan, feature_context)
+function [results, n_selected] = solveAllProblems(solvers, library, feature, problem_options, profile_options, is_plot, path_hist_plots, eval_report, role, experiment_plan, feature_context, explicit_selection)
 %SOLVEALLPROBLEMS solves all problems from a resolved problem library.
 %   N_SELECTED is the number of problems that the options select from the library.
+%   EXPLICIT_SELECTION holds the selection options that the caller gave explicitly: a library that
+%   is not bundled gets one warning when problems that it selected do not satisfy them.
 
     results = struct();
     n_selected = 0;
@@ -8,6 +10,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
     if nargin < 8, eval_report = []; end
     if nargin < 9, role = 'primary'; end
     if nargin < 11, feature_context = struct(); end
+    if nargin < 12, explicit_selection = struct(); end
 
     % Get satisfied problem names.
     option_select = problem_options;
@@ -91,6 +94,10 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
     max_eval_factor = profile_options.(ProfileOptionKey.MAX_EVAL_FACTOR.value);
     tmp_results = cell(1, n_problems);
     load_failure_ids = cell(1, n_problems);
+    % The selector of a library applies the selection options itself. The bundled libraries do;
+    % another library may not, and then solves problems that the caller excluded.
+    check_selection = ~isempty(fieldnames(explicit_selection)) && ~isBundledProblemLibrary(plib);
+    selection_mismatches = cell(1, n_problems);
     capture_presentation = ~isempty(eval_report);
     if ~profile_options.(ProfileOptionKey.SILENT.value)
         fprintf('\n');
@@ -123,6 +130,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
         for i_problem = 1:n_problems
             problem_name = problem_names{i_problem};
             load_failure_ids{i_problem} = '';
+            selection_mismatches{i_problem} = '';
             % Load the problem.
             try
                 if ~profile_options.(ProfileOptionKey.SILENT.value)
@@ -150,6 +158,9 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
                 load_failure_ids{i_problem} = loadFailureIdentifier(load_error);
                 continue;
             end
+            if check_selection
+                selection_mismatches{i_problem} = selectionMismatch(problem, explicit_selection);
+            end
             result = solveOneProblem(solvers, problem, feature, problem_name, len_problem_names, profile_options_log, is_plot, path_hist_plots, capture_presentation, experiment_plan);
             tmp_results{i_problem} = result;
         end
@@ -157,6 +168,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
         parfor (i_problem = 1:n_problems, profile_options.(ProfileOptionKey.N_JOBS.value))
             problem_name = problem_names{i_problem};
             load_failure_ids{i_problem} = '';
+            selection_mismatches{i_problem} = '';
             % Load the problem.
             try
                 if ~profile_options.(ProfileOptionKey.SILENT.value)
@@ -183,6 +195,9 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
                 % struct sentinel and control flow are unchanged.
                 load_failure_ids{i_problem} = loadFailureIdentifier(load_error);
                 continue;
+            end
+            if check_selection
+                selection_mismatches{i_problem} = selectionMismatch(problem, explicit_selection);
             end
             result = solveOneProblem(solvers, problem, feature, problem_name, len_problem_names, profile_options_log, is_plot, path_hist_plots, capture_presentation, experiment_plan);
             tmp_results{i_problem} = result;
@@ -204,6 +219,19 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
                 eval_report.addProblem(tmp_results{i_problem}, plib, role);
             end
         end
+    end
+    % One warning for the problems outside the selection of the call. `silent` does not suppress it:
+    % the results hold problems that the options of the call excluded.
+    outside = find(~cellfun(@isempty, selection_mismatches) & ~cellfun(@(x) isempty(fieldnames(x)), tmp_results));
+    if ~isempty(outside)
+        listed = arrayfun(@(i) sprintf('%s (%s)', problem_names{i}, selection_mismatches{i}), outside(1:min(5, numel(outside))), 'UniformOutput', false);
+        shown = strjoin(listed, '; ');
+        if numel(outside) > 5
+            shown = sprintf('%s; and %d more', shown, numel(outside) - 5);
+        end
+        printOptiProfilerMessage('WARNING', sprintf(['%d of the %d problems that the problem library "%s" selected do not satisfy the selection options of this call: %s. ', ...
+            'The selector of a problem library has to apply the options ptype, mindim, maxdim, minb, maxb, minlcon, maxlcon, minnlcon, maxnlcon, mincon and maxcon ', ...
+            'that it receives; OptiProfiler solves the problems that the selector returns, so these are in the results.'], numel(outside), numel(problem_names), plib, shown));
     end
     % Delete empty elements (struct) in tmp_results.
     tmp_results = tmp_results(~cellfun(@(x) isempty(fieldnames(x)), tmp_results));
@@ -334,4 +362,40 @@ end
 function identifier = loadFailureIdentifier(load_error)
     identifier = load_error.identifier;
     if isempty(identifier), identifier = 'unidentified_load_error'; end
+end
+
+function text = selectionMismatch(problem, selection)
+%SELECTIONMISMATCH What a loaded problem does not satisfy of the selection options of the call, as
+%   a short text (empty when it satisfies them all). Only the properties that the given options
+%   concern are read from the problem.
+    text = '';
+    reasons = {};
+    sizes = {ProblemOptionKey.MINDIM.value, ProblemOptionKey.MAXDIM.value, 'dimension', 'n'; ...
+        ProblemOptionKey.MINB.value, ProblemOptionKey.MAXB.value, 'number of bound constraints', 'mb'; ...
+        ProblemOptionKey.MINLCON.value, ProblemOptionKey.MAXLCON.value, 'number of linear constraints', 'mlcon'; ...
+        ProblemOptionKey.MINNLCON.value, ProblemOptionKey.MAXNLCON.value, 'number of nonlinear constraints', 'mnlcon'; ...
+        ProblemOptionKey.MINCON.value, ProblemOptionKey.MAXCON.value, 'number of constraints', 'mcon'};
+    try
+        if isfield(selection, 'ptype') && ~ismember(problem.ptype, selection.ptype)
+            reasons{end + 1} = sprintf('type ''%s'' is not in ptype = ''%s''', problem.ptype, selection.ptype);
+        end
+        for i_size = 1:size(sizes, 1)
+            lower_key = sizes{i_size, 1};
+            upper_key = sizes{i_size, 2};
+            if ~isfield(selection, lower_key) && ~isfield(selection, upper_key)
+                continue;
+            end
+            value = problem.(sizes{i_size, 4});
+            if isfield(selection, lower_key) && value < selection.(lower_key)
+                reasons{end + 1} = sprintf('%s %d < %s = %g', sizes{i_size, 3}, value, lower_key, selection.(lower_key)); %#ok<AGROW>
+            end
+            if isfield(selection, upper_key) && value > selection.(upper_key)
+                reasons{end + 1} = sprintf('%s %d > %s = %g', sizes{i_size, 3}, value, upper_key, selection.(upper_key)); %#ok<AGROW>
+            end
+        end
+    catch
+        % A problem whose properties cannot be read is the business of the run, not of this check.
+        return;
+    end
+    text = strjoin(reasons, ', ');
 end

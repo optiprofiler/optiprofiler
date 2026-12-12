@@ -990,6 +990,17 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Get default options %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+    % The selection options of this call itself: a library that is not bundled is told when a
+    % problem that it selected does not satisfy them (the defaults are not held against it).
+    explicit_selection = struct();
+    selection_keys = {ProblemOptionKey.PTYPE.value, ProblemOptionKey.MINDIM.value, ProblemOptionKey.MAXDIM.value, ...
+        ProblemOptionKey.MINB.value, ProblemOptionKey.MAXB.value, ProblemOptionKey.MINLCON.value, ProblemOptionKey.MAXLCON.value, ...
+        ProblemOptionKey.MINNLCON.value, ProblemOptionKey.MAXNLCON.value, ProblemOptionKey.MINCON.value, ProblemOptionKey.MAXCON.value};
+    for i_key = 1:numel(selection_keys)
+        if isfield(problem_options, selection_keys{i_key})
+            explicit_selection.(selection_keys{i_key}) = problem_options.(selection_keys{i_key});
+        end
+    end
     % Set default values for the unspecified options.
     problem_options = getDefaultProblemOptions(problem_options);
     [profile_options, full_feature_stamp] = getDefaultProfileOptions(solvers, feature, profile_options);
@@ -1450,7 +1461,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
 
             % Solve all the problems from the current problem library with the specified options and
             % get the computation results.
-            [results_plib, n_selected] = solveAllProblems(solvers, library, feature, problem_options, profile_options, true, path_hist_plots_plib, eval_report, 'primary', primary_plan, feature_context);
+            [results_plib, n_selected] = solveAllProblems(solvers, library, feature, problem_options, profile_options, true, path_hist_plots_plib, eval_report, 'primary', primary_plan, feature_context, explicit_selection);
             total_selected = total_selected + n_selected;
 
             % If there are no problems selected or solved, skip the rest of the code, print a message,

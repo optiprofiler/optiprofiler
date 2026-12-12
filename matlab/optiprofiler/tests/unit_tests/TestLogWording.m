@@ -110,6 +110,48 @@ classdef TestLogWording < matlab.unittest.TestCase
             [~, identifier] = lastwarn();
             testCase.verifyEmpty(identifier);
         end
+        function problemsOutsideTheSelectionOfTheCallAreAnnounced(testCase)
+            % The selector of a library applies the selection options itself. One that does not gets
+            % one warning that names the problems and what they do not satisfy; the problems are
+            % still solved. The same texts as in Python.
+            root = fullfile(testCase.WorkDir, 'lazy_library');
+            mkdir(root);
+            TestLogWording.writeFile(fullfile(root, 'lazy_library_select.m'), sprintf( ...
+                'function names = lazy_library_select(options)\nnames = {''QUAD1'', ''QUAD2'', ''QUAD3'', ''BOX2''};\nend\n'));
+            TestLogWording.writeFile(fullfile(root, 'lazy_library_load.m'), sprintf([ ...
+                'function problem = lazy_library_load(name)\n' ...
+                'n = str2double(name(end));\n' ...
+                's = struct(''fun'', @(x) sum(x.^2), ''x0'', ones(n, 1), ''name'', name);\n' ...
+                'if strncmp(name, ''BOX'', 3), s.xl = -2 * ones(n, 1); s.xu = 2 * ones(n, 1); end\n' ...
+                'problem = Problem(s);\nend\n']));
+            registerProblemLibrary(struct('name', 'lazy_library', 'root', root, ...
+                'select_function', 'lazy_library_select', 'load_function', 'lazy_library_load'));
+            solvers = {@TestLogWording.halve, @TestLogWording.halve};
+            base = struct('plibs', {{'lazy_library'}}, 'solver_names', {{'one', 'two'}}, 'n_jobs', 1, 'max_tol_order', 1, ...
+                'score_only', true, 'solver_verbose', 0);
+            duty = ['The selector of a problem library has to apply the options ptype, mindim, maxdim, minb, maxb, minlcon, ', ...
+                'maxlcon, minnlcon, maxnlcon, mincon and maxcon that it receives; OptiProfiler solves the problems that ', ...
+                'the selector returns, so these are in the results.'];
+
+            options = base; options.maxdim = 2; options.ptype = 'u';
+            text = regexprep(evalc('scores = benchmark(solvers, options);'), '\s+', ' ');
+            testCase.verifySize(scores, [2, 1]);
+            testCase.verifySubstring(text, ['[WARNING] 2 of the 4 problems that the problem library "lazy_library" selected do not satisfy the ', ...
+                'selection options of this call: QUAD3 (dimension 3 > maxdim = 2); BOX2 (type ''b'' is not in ptype = ''u''). ', duty]);
+
+            options = base; options.mindim = 3; options.minb = 1; options.silent = true;
+            text = regexprep(evalc('benchmark(solvers, options);'), '\s+', ' ');
+            testCase.verifySubstring(text, ['4 of the 4 problems that the problem library "lazy_library" selected do not satisfy the selection options ', ...
+                'of this call: QUAD1 (dimension 1 < mindim = 3, number of bound constraints 0 < minb = 1); QUAD2 (dimension 2 ', ...
+                '< mindim = 3, number of bound constraints 0 < minb = 1); QUAD3 (number of bound constraints 0 < minb = 1); ', ...
+                'BOX2 (dimension 2 < mindim = 3).']);
+
+            % The defaults are not held against a library, and options that every problem satisfies give no warning.
+            options = base;
+            testCase.verifyEmpty(strfind(evalc('benchmark(solvers, options);'), 'do not satisfy'));
+            options = base; options.mindim = 1; options.maxdim = 3; options.ptype = 'ub'; options.maxcon = 0;
+            testCase.verifyEmpty(strfind(evalc('benchmark(solvers, options);'), 'do not satisfy'));
+        end
         function oneProblemIsAnnouncedInTheSingular(testCase)
             names = {{'A'}, {'A', 'B'}};
             expected = {'There is 1 problem from "wording_library_1" to test.', 'There are 2 problems from "wording_library_2" to test.'};
