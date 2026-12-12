@@ -118,7 +118,7 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         uncertainty intervals. Default is 'minmax', meaning that the band
 %         goes from the pointwise minimum to the pointwise maximum of the
 %         curves of the runs; 'meanstd' gives the mean plus or minus one
-%         standard deviation, clipped to [0, 1].
+%         standard deviation (clipped to [0, 1] for the profiles).
 %       - feature_stamp: the stamp of the feature with the given options. It is
 %         used to create the specific directory to store the results. Default
 %         is generated from the feature and its options, for example
