@@ -1127,8 +1127,11 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
 
     if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value) && ~exist('problem', 'var')
         path_figs = fullfile(path_log, 'profile_figs');
-        mkdir(path_figs);
-        addToReadme(path_readme_log, 'profile_figs', 'Folder, containing all the FIG files of the profiles.');
+        if native_graphics
+            % Without native graphics no FIG file can be written: the folder would stay empty.
+            mkdir(path_figs);
+            addToReadme(path_readme_log, 'profile_figs', 'Folder, containing all the FIG files of the profiles.');
+        end
     end
 
     if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
@@ -1168,7 +1171,12 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             initReadme(path_readme_feature);
             if ~isempty(path_hist_plots)
                 % The summary PDFs are inside this folder, one per problem library; no file of that kind is written beside it.
-                addToReadme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder. For each problem library, LIBRARY_history_plots_summary.pdf in this folder is the summary PDF of its combined history plots.');
+                if native_graphics
+                    addToReadme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder. For each problem library, LIBRARY_history_plots_summary.pdf in this folder is the summary PDF of its combined history plots.');
+                else
+                    % The portable route writes one SVG chart for each plot and no summary PDF.
+                    addToReadme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem as SVG charts; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder.');
+                end
             end
             addToReadme(path_readme_feature, 'test_log', 'Folder, containing log files and other useful experimental data.');
         catch ME
@@ -1235,7 +1243,11 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         end
 
         try
-            addToReadme(path_readme_feature, 'detailed_profiles', 'Folder, containing all the high-quality single profiles.');
+            if native_graphics
+                addToReadme(path_readme_feature, 'detailed_profiles', 'Folder, containing all the high-quality single profiles.');
+            else
+                addToReadme(path_readme_feature, 'detailed_profiles', 'Folder, containing all the single profiles as SVG charts.');
+            end
         catch
         end
 
@@ -2416,6 +2428,9 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             end
         end
         clear cleanup_summary;
+    end
+    if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value) && isfile(fullfile(path_stamp, 'summary.svg'))
+        addToReadme(path_readme_feature, 'summary.svg', 'File, the summary of the profiles as one SVG chart, written when native MATLAB graphics or the PDF export are unavailable.');
     end
     if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value) && isfile(fullfile(path_stamp, 'summary.html'))
         % Index creation can follow a failed probe, export, or PDF merge.
