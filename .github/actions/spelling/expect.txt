@@ -68,8 +68,10 @@ bitshift
 bitxor
 biuf
 blkdiag
+boxstyle
 bsxfun
 BUILDDIR
+byref
 cacheinfo
 callability
 CANAR
@@ -104,6 +106,7 @@ drawnow
 dtype
 dvipng
 EDB
+edgecolor
 EILSEQ
 EINVAL
 Emax
@@ -169,6 +172,8 @@ getfilesystemencoding
 getnewargs
 getoption
 getpid
+getpixelposition
+getppid
 gitconfig
 gitless
 GLIBCXX
@@ -248,6 +253,8 @@ mathtext
 mattest
 maxcv
 maxdepth
+maxlhs
+memsize
 meritbounded
 meritreload
 meritsecond
@@ -404,6 +411,7 @@ supylabel
 surrogateescape
 surrogatepass
 swapaxes
+sysconf
 syu
 taskkill
 tdetached
@@ -419,6 +427,7 @@ uifigure
 uifigureappjs
 uistack
 uitools
+ulonglong
 ulp
 uninstallable
 unloadable
@@ -447,6 +456,7 @@ wakeups
 WEBFIGUREVIEWRECOVERY
 webwindow
 webwindowmanager
+windll
 wlock
 workspaces
 worktree
@@ -466,3 +476,4 @@ yml
 Ypw
 Yrc
 ZGVb
+zorder
