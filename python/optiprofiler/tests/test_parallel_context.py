@@ -170,7 +170,35 @@ def test_unguarded_script_fails_instead_of_rerunning_in_workers(tmp_path):
     # Workers reach the call while importing the script; they stop there,
     # before creating another experiment directory or archive.
     assert entries[0] == '__main__' and set(entries[1:]) <= {'__mp_main__'}, entries
-    assert len(experiments) == 1 and not archives, (experiments, archives)
+    assert not archives, archives
+    # The mistake is reported once, by the script itself: the workers leave without a traceback
+    # of their own, and the error is not the broken pool that their leaving causes.
+    assert result.stderr.count('Traceback (most recent call last)') == 1, result.stderr
+    assert result.stderr.count("Protect the call with `if __name__ == '__main__':`") == 1, result.stderr
+    assert 'UnguardedScriptError: The script that calls benchmark runs the call again when it is imported.' in result.stderr
+    assert 'BrokenProcessPool' not in output
+    # Nothing was solved: the folder that the failed start had created is not left behind.
+    assert not experiments, experiments
+    assert not (tmp_path / 'output' / 'entry').exists()
+
+
+def test_a_worker_of_another_parent_still_raises_the_error(monkeypatch):
+    # Only a worker of this package leaves quietly, for its parent to report the mistake. Any
+    # other process that calls benchmark while it imports the main script gets the error itself.
+    import multiprocessing as mp
+
+    from optiprofiler import _parallel
+    monkeypatch.setattr(mp.current_process(), '_inheriting', True, raising=False)
+    monkeypatch.delenv('OPTIPROFILER_WORKER_PARENT', raising=False)
+    with pytest.raises(RuntimeError, match="Protect the call with `if __name__ == '__main__':`"):
+        _parallel.reject_worker_bootstrap_call()
+    monkeypatch.setenv('OPTIPROFILER_WORKER_PARENT', 'not the parent')
+    with pytest.raises(RuntimeError, match="Protect the call with `if __name__ == '__main__':`"):
+        _parallel.reject_worker_bootstrap_call()
+    monkeypatch.setenv('OPTIPROFILER_WORKER_PARENT', str(os.getppid()))
+    with pytest.raises(SystemExit) as leaving:
+        _parallel.reject_worker_bootstrap_call()
+    assert leaving.value.code == _parallel.UNGUARDED_SCRIPT_EXIT
 
 
 @pytest.mark.parametrize('route', ['guarded', 'owned_worker'])
