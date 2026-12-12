@@ -38,7 +38,11 @@ constructor properties; ``tick_params`` uses ``Axes.tick_params`` arguments.
 ``rc`` overrides the package's rendering context locally; it does not change
 global defaults. Figure canvas/number, rendering backend/interactive mode,
 and legend handles/labels remain managed by OptiProfiler. Use ``solver_names``
-to name solver curves. Parallel history rendering requires serializable values.
+to name solver curves. A long name is written smaller so that a legend or the
+name of a log-ratio profile stays inside its panel; MATLAB stops at 6 points and
+shows a name that still does not fit as its beginning and its end around three
+dots. The files of the experiment keep the whole names. Parallel history
+rendering requires serializable values.
 Specific label/title groups and explicit legend font/color settings take
 precedence over the general ``text`` group.
 
