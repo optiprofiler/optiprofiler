@@ -52,3 +52,49 @@ def test_selection_options_given_with_a_problem_are_announced_as_not_applied(cap
     # Nothing is announced without such an option, or in a silent run.
     assert 'are not applied' not in printed_by(capsys, problem)
     assert printed_by(capsys, problem, plibs=['s2mpj'], silent=True) == ''
+
+
+LAZY_LIBRARY = '''
+import numpy as np
+from optiprofiler import Problem
+
+def lazy_library_select(options):
+    # A selector that returns every problem, whatever the options ask for.
+    return ['QUAD1', 'QUAD2', 'QUAD3', 'BOX2']
+
+def lazy_library_load(name):
+    n = int(name[-1])
+    if name.startswith('BOX'):
+        return Problem(lambda x: float(x @ x), np.ones(n), xl=-2 * np.ones(n), xu=2 * np.ones(n), name=name)
+    return Problem(lambda x: float(x @ x), np.ones(n), name=name)
+'''
+
+
+def run_lazy_library(tmp_path, capsys, **options):
+    library = tmp_path / 'lazy_library'
+    if not library.exists():
+        library.mkdir()
+        (library / 'lazy_library_tools.py').write_text(LAZY_LIBRARY)
+    scores = benchmark([halve, halve], solver_names=['one', 'two'], plibs=['lazy_library'], custom_problem_libs_path=library,
+                       n_jobs=1, max_tol_order=1, score_only=True, solver_verbose=0, **options)[0]
+    assert scores.shape == (2,)
+    return ' '.join(capsys.readouterr().out.split())
+
+
+def test_problems_outside_the_selection_of_the_call_are_announced(tmp_path, capsys):
+    # The selector of a library applies the selection options itself. One that does not gets one
+    # warning that names the problems and what they do not satisfy; the problems are still solved.
+    text = run_lazy_library(tmp_path, capsys, maxdim=2, ptype='u')
+    assert ('[WARNING] 2 of the 4 problems that the problem library "lazy_library" selected do not satisfy the '
+            "selection options of this call: QUAD3 (dimension 3 > maxdim = 2); BOX2 (type 'b' is not in ptype = 'u'). "
+            'The selector of a problem library has to apply the options ptype, mindim, maxdim, minb, maxb, minlcon, '
+            'maxlcon, minnlcon, maxnlcon, mincon and maxcon that it receives; OptiProfiler solves the problems that '
+            'the selector returns, so these are in the results.') in text
+    text = run_lazy_library(tmp_path, capsys, mindim=3, minb=1, silent=True)
+    assert ('4 of the 4 problems that the problem library "lazy_library" selected do not satisfy the selection options '
+            'of this call: QUAD1 (dimension 1 < mindim = 3, number of bound constraints 0 < minb = 1); QUAD2 (dimension 2 '
+            '< mindim = 3, number of bound constraints 0 < minb = 1); QUAD3 (number of bound constraints 0 < minb = 1); '
+            'BOX2 (dimension 2 < mindim = 3).') in text
+    # The defaults are not held against a library, and options that every problem satisfies give no warning.
+    assert 'do not satisfy' not in run_lazy_library(tmp_path, capsys)
+    assert 'do not satisfy' not in run_lazy_library(tmp_path, capsys, mindim=1, maxdim=3, ptype='ub', maxcon=0)
