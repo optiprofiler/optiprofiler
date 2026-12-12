@@ -397,6 +397,21 @@ def prepare_log_ratio_plot_data(x, y, ratio_max, n_solvers_equal):
             'tie_pairs': int(np.count_nonzero(y == 0)),
             'failure_placeholder': 1.1 * ratio_max}
 
+def _log_ratio_label_fontsize(ax, name):
+    """
+    Font size, in points, of the name of a solver in a log-ratio profile.
+
+    It is 24 points, as large as the title of a panel, unless the name would then be wider than
+    about nine tenths of the panel: the width of the text is estimated as 0.6 times the font
+    size for each character, and the size is reduced accordingly, as far as needed for the name
+    to stay inside the panel (as the names of a legend are). A smallest size of 6 points let a
+    name of more than about 150 characters leave the panel, and the page grew with it.
+    """
+    panel_width = ax.bbox.width * 72.0 / ax.figure.dpi
+    n_characters = max(1, max(len(line) for line in str(name).split('\n')))
+    return float(min(24.0, max(1.0, 0.9 * panel_width / (0.6 * n_characters))))
+
+
 def _draw_log_ratio_profiles(ax, x, y, ratio_max, n_solvers_equal, solver_names, profile_options):
     profile_context = set_profile_context(profile_options)
     n_problems = x.shape[0]
@@ -419,8 +434,18 @@ def _draw_log_ratio_profiles(ax, x, y, ratio_max, n_solvers_equal, solver_names,
             warnings.filterwarnings('ignore', category=UserWarning)
             ax.set_xlim(0.5, n_problems + 0.5)
         ax.set_ylim(-1.1 * ratio_max, 1.1 * ratio_max)
-        ax.text((n_problems + 1) / 2, -ratio_max, solver_names[0], horizontalalignment='center', verticalalignment='bottom', fontsize=24)
-        ax.text((n_problems + 1) / 2, ratio_max, solver_names[1], horizontalalignment='center', verticalalignment='top', fontsize=24)
+        # The names of the two solvers mark the two halves of the panel: a bar that goes down
+        # is a problem on which the first solver needs less work, a bar that goes up one on
+        # which the second does. The bars are sorted, so the longest ones that go down are on
+        # the left and the longest ones that go up are on the right; the name of the first
+        # solver is therefore written in the lower right corner and that of the second in the
+        # upper left corner, where it covers the fewest bars. A light background keeps a name
+        # readable when bars do reach its corner, and a long name is written smaller.
+        label_box = dict(boxstyle='round,pad=0.15', facecolor='white', edgecolor='none', alpha=0.8)
+        ax.text(0.97, 0.04, solver_names[0], transform=ax.transAxes, horizontalalignment='right', verticalalignment='bottom',
+                fontsize=_log_ratio_label_fontsize(ax, solver_names[0]), bbox=label_box, zorder=_PROFILE_LINE_ZORDER)
+        ax.text(0.03, 0.96, solver_names[1], transform=ax.transAxes, horizontalalignment='left', verticalalignment='top',
+                fontsize=_log_ratio_label_fontsize(ax, solver_names[1]), bbox=label_box, zorder=_PROFILE_LINE_ZORDER)
         # Show ticks on both sides (left and right) and set direction to 'in'
         ax.yaxis.set_ticks_position('both')
         ax.tick_params(axis='y', which='both', direction='in', right=True, labelleft=True, labelright=False)
@@ -802,14 +827,13 @@ def draw_hist(fun_histories, maxcv_histories, merit_histories, fun_init, maxcv_i
     profile_context = set_profile_context(profile_options)
     
     def set_hist_ylabel(ax, base_label, y_shift, formatted_shift):
-        """Helper function to set ylabel with dynamic fontsize."""
+        """Label the y-axis; the note about a shift of the values is a second line of the label."""
         if y_shift > 0:
             label = f"{base_label} shifted above by ${formatted_shift}$"
         else:
             label = base_label
-        fontsize = min(10, 1.2 * default_height_px / len(f"{base_label} shifted above by ${formatted_shift}$"))
         with matplotlib.rc_context(profile_context):
-            ax.set_ylabel(label, fontsize=min(fontsize, _HISTORY_LABELSIZE), labelpad=_HISTORY_YLABEL_PAD)
+            ax.set_ylabel(label, fontsize=label_fontsize, labelpad=_HISTORY_YLABEL_PAD)
     
     # Draw and label function value histories.
     y_shift_fun = compute_y_shift(fun_histories, profile_options)
