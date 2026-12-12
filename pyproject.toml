@@ -33,6 +33,8 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Mathematics",
     "Topic :: Software Development",
@@ -67,7 +69,7 @@ tests = [
 
 [project.urls]
 homepage = "https://www.optprof.com"
-documentation = "http://www.optprof.com"
+documentation = "https://www.optprof.com"
 source = "https://github.com/optiprofiler/optiprofiler"
 download = "https://pypi.org/project/optiprofiler/#files"
 tracker = "https://github.com/optiprofiler/optiprofiler/issues"
