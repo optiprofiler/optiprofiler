@@ -27,7 +27,9 @@ The selector makes the selection: ``problem_options`` holds ``ptype``,
 return only the problems that satisfy them. OptiProfiler solves the problems
 that the selector returns without removing those that do not satisfy these
 options; it applies ``problem_names`` and ``excludelist`` itself, to the
-names that the selector returns. The function
+names that the selector returns. When a library that is not bundled returns
+problems that do not satisfy the selection options given in the call, the run
+prints one warning that names them and the options they do not satisfy. The function
 ``custom_select`` of the bundled ``custom`` library (below) shows one way,
 with a table of the types, dimensions and numbers of constraints of its
 problems (``probinfo_python.csv``).

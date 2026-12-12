@@ -15,7 +15,10 @@ The selector makes the selection: ``options`` is a struct with the fields
 selector must return only the problems that satisfy them. OptiProfiler
 solves the problems that the selector returns without removing those that do
 not satisfy these options; it applies ``problem_names`` and ``excludelist``
-itself, to the names that the selector returns.
+itself, to the names that the selector returns. When a library that is not
+bundled returns problems that do not satisfy the selection options given in the
+call, the run prints one warning that names them and the options they do not
+satisfy.
 
 A loader may attach a raw reference fact to the problem it returns
 through the optional ``reference`` field of the :ref:`Problem <matproblem>`
