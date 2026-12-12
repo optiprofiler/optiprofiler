@@ -317,6 +317,26 @@ def test_a_weight_that_is_not_finite_is_refused_at_the_points_that_are_used():
     _reject_negative_weights(np.array([0.0, np.inf]), np.array([1.0, np.nan]))
 
 
+@pytest.mark.parametrize('method', ['fun', 'cub', 'ceq'])
+def test_a_point_of_the_wrong_size_is_named_by_a_featured_problem(method):
+    # A solver that asked for a value at a point of another size got an error of the matrix product
+    # of NumPy ("matmul: Input operand 1 has a mismatch in its core dimension 0, ...").
+    problem = Problem(lambda x: float(np.sum(np.asarray(x) ** 2)), np.array([2.0, 1.0]),
+                      cub=lambda x: np.array([x[0] - 1.0]), ceq=lambda x: np.array([x[1] - 1.0]))
+    for name in ['plain', 'noisy']:
+        for point in [[], np.zeros(3), [1.0, 2.0, 3.0], 4.0]:
+            featured = FeaturedProblem(problem, Feature(name), 10, 1)
+            with pytest.raises(ValueError, match=f'`x` for method `{method}` in problem must have size 2'):
+                getattr(featured, method)(point)
+        with pytest.raises(ValueError, match=f'`x` for method `{method}` in problem must be a one-dimensional array'):
+            getattr(FeaturedProblem(problem, Feature(name), 10, 1), method)(np.zeros((2, 2)))
+    # A list is a point as before, and the values are those of the array.
+    values = [getattr(FeaturedProblem(problem, Feature('plain'), 10, 1), method)(point)
+              for point in ([2.0, 1.0], np.array([2.0, 1.0]), (2, 1))]
+    assert np.array_equal(values[0], values[1]) and np.array_equal(values[0], values[2])
+    assert np.array_equal(values[0], getattr(problem, method)([2.0, 1.0]))
+
+
 def test_plot_options_are_checked_for_what_fails_when_a_figure_is_drawn(monkeypatch):
     # Matplotlib 3.8 and later quote the name of the parameter; earlier versions do not.
     with pytest.raises(ValueError, match=r"Invalid native property in plot_options: '?no\.such\.key'? is not a valid"):
