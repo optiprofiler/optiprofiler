@@ -125,7 +125,11 @@ def compute_merit_values(merit_fun, fun_values, maxcv_values, maxcv_init):
     # A callback may return an integer first and a fraction or infinity later.
     # Do not let np.vectorize infer an integer/bool dtype from the first result.
     vectorized_merit_fun = np.vectorize(merit_fun, otypes=[float])
-    merit_values = vectorized_merit_fun(fun_values, maxcv_values, maxcv_init_b)
+    try:
+        merit_values = vectorized_merit_fun(fun_values, maxcv_values, maxcv_init_b)
+    except (TypeError, ValueError) as exc:
+        _explain_merit_value(merit_fun, fun_values, maxcv_values, maxcv_init_b, exc)
+        raise
     # A custom merit callback must not turn an invalid raw evaluation into a
     # finite reference value. Preserve the callback's policy for +/-Inf.
     invalid = np.isnan(fun_values) | np.isnan(maxcv_values)
@@ -133,6 +137,27 @@ def compute_merit_values(merit_fun, fun_values, maxcv_values, maxcv_init):
         merit_values = np.where(invalid, np.inf, merit_values)
 
     return merit_values
+
+
+def _explain_merit_value(merit_fun, fun_values, maxcv_values, maxcv_init, cause):
+    """
+    Raise a TypeError that names the option if the merit function returns what is not a number.
+
+    NumPy reports such a value as a failed conversion ("could not convert string to float"),
+    which names neither the option nor the function. The function is evaluated once more, on
+    the first triple of the data, to see whether its value is the cause; an error that the
+    function itself raises is left as it is.
+    """
+    if np.size(fun_values) == 0:
+        return
+    sample = (np.ravel(fun_values)[0], np.ravel(maxcv_values)[0], np.ravel(maxcv_init)[0])
+    try:
+        value = merit_fun(*sample)
+    except Exception:
+        return
+    if isinstance(value, (bool, np.bool_)) or np.ndim(value) != 0 or np.asarray(value).dtype.kind not in 'iuf':
+        raise TypeError(f'Option merit_fun must return a real number; for fun_value = {sample[0]!r}, maxcv_value = '
+                        f'{sample[1]!r} and maxcv_init = {sample[2]!r} it returned {value!r}.') from cause
 
 
 def _default_merit(fun_value, maxcv_value, maxcv_init):

@@ -514,7 +514,7 @@ class _StageRuntime:
             # If the user specifies a custom modifier for the initial point, use it.
             if FeatureOption.MOD_X0 in self._options:
                 rng_custom = self.get_default_rng(seed)
-                return self._options[FeatureOption.MOD_X0](rng_custom, problem)
+                return _custom_point(self._options[FeatureOption.MOD_X0](rng_custom, problem), problem.n)
             # If the user does not specify a custom modifier for the initial point but specifies
             # a custom affine transformation, we need to apply the inverse of the affine
             # transformation to the initial point.
@@ -604,7 +604,8 @@ class _StageRuntime:
         if self._name == FeatureName.CUSTOM:
             if FeatureOption.MOD_AFFINE in self._options:
                 rng_custom = self.get_default_rng(seed)
-                A, b, inv = self._options[FeatureOption.MOD_AFFINE](rng_custom, problem)
+                A, b, inv = _custom_tuple('mod_affine', self._options[FeatureOption.MOD_AFFINE](rng_custom, problem),
+                                          ('A', 'b', 'inv'))
                 # The inverse is supplied by user code: validate the triple,
                 # including that A @ inv is an identity matrix.
                 A, b, inv = _checked_affine(A, b, inv, problem.n, supplied=True)
@@ -695,7 +696,7 @@ class _StageRuntime:
             # If the user specifies a custom modifier for the bounds, use it.
             if FeatureOption.MOD_BOUNDS in self._options:
                 rng_custom = self.get_default_rng(seed)
-                return self._options[FeatureOption.MOD_BOUNDS](rng_custom, problem)
+                return _custom_tuple('mod_bounds', self._options[FeatureOption.MOD_BOUNDS](rng_custom, problem), ('xl', 'xu'))
             if FeatureOption.MOD_AFFINE not in self._options:
                 return problem.xl, problem.xu
             # If the user does not specify a custom modifier for the bounds but specifies a
@@ -746,7 +747,8 @@ class _StageRuntime:
             if FeatureOption.MOD_LINEAR_UB in self._options:
                 self._refuse_to_replace_bound_rows(seed, problem, 'mod_linear_ub', fixed=False)
                 rng_custom = self.get_default_rng(seed)
-                return self._options[FeatureOption.MOD_LINEAR_UB](rng_custom, problem)
+                return _custom_tuple('mod_linear_ub', self._options[FeatureOption.MOD_LINEAR_UB](rng_custom, problem),
+                                     ('aub', 'bub'))
             if FeatureOption.MOD_AFFINE not in self._options:
                 return problem.aub, problem.bub
             # If the user does not specify a custom modifier for the linear inequality
@@ -841,7 +843,8 @@ class _StageRuntime:
             if FeatureOption.MOD_LINEAR_EQ in self._options:
                 self._refuse_to_replace_bound_rows(seed, problem, 'mod_linear_eq', fixed=True)
                 rng_custom = self.get_default_rng(seed)
-                return self._options[FeatureOption.MOD_LINEAR_EQ](rng_custom, problem)
+                return _custom_tuple('mod_linear_eq', self._options[FeatureOption.MOD_LINEAR_EQ](rng_custom, problem),
+                                     ('aeq', 'beq'))
             if FeatureOption.MOD_AFFINE not in self._options:
                 return problem.aeq, problem.beq
             # If the user does not specify a custom modifier for the linear equality
@@ -1274,6 +1277,50 @@ def _rebuild_feature(version, route, declared_entries, effective_entries):
     object.__setattr__(feature, '_declared', Declaration(route, declared_entries))
     object.__setattr__(feature, '_stages', stages)
     return feature
+
+
+def _brief(value):
+    """A short description of what a function of the user returned, for an error message."""
+    if isinstance(value, np.ndarray):
+        return f'an array of the shape {value.shape}'
+    text = repr(value)
+    return text if len(text) <= 60 else text[:57] + '...'
+
+
+def _custom_tuple(option, value, names):
+    """
+    What a modifier of the custom feature returned, as the tuple that it must be.
+
+    The values are returned as they are. A result that is not such a tuple is an error that
+    names the option; the unpacking of Python would only say "cannot unpack ...".
+    """
+    try:
+        values = tuple(value)
+    except TypeError:
+        values = None
+    if values is None or len(values) != len(names):
+        raise TypeError(f'Option `{option}` of the custom feature must return the {len(names)} values '
+                        f'({", ".join(names)}); it returned {_brief(value)}.')
+    return values
+
+
+def _custom_point(value, n):
+    """
+    The initial point that `mod_x0` of the custom feature returned, which must have n real entries.
+
+    The value is returned as it is. A point of another size failed later, in a matrix product
+    that named neither the option nor the feature.
+    """
+    try:
+        entries = np.asarray(value)
+        valid = entries.dtype.kind in 'iuf' and entries.ndim <= 2 and entries.size == n
+    except Exception:
+        valid = False
+    if not valid:
+        raise ValueError(f'Option `mod_x0` of the custom feature must return the initial point of the modified '
+                         f'problem, a vector of {n} real numbers (the dimension of the problem); it returned '
+                         f'{_brief(value)}.')
+    return value
 
 
 class Feature:
