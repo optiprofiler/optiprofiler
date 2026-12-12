@@ -243,3 +243,28 @@ def test_messages_name_the_options_on_every_python_version(capsys):
     with pytest.raises(TypeError) as refused:
         check_validity_problem_options({'ptype': 1})
     assert str(refused.value) == 'Option ptype must be a string.'
+
+
+def test_one_problem_is_announced_in_the_singular(tmp_path, capsys):
+    from optiprofiler import benchmark
+
+    def stay(fun, x0):
+        fun(x0)
+        return x0
+
+    def halve(fun, x0):
+        fun(x0)
+        return np.asarray(x0, dtype=float) / 2
+
+    for count, expected in ((1, 'There is 1 problem selected from "wording_library_1" to test.'),
+                            (2, 'There are 2 problems selected from "wording_library_2" to test.')):
+        library = tmp_path / f'wording_library_{count}'
+        library.mkdir()
+        (library / f'wording_library_{count}_tools.py').write_text(
+            'from optiprofiler import Problem\n'
+            f'def wording_library_{count}_select(options): return {["A", "B"][:count]!r}\n'
+            f'def wording_library_{count}_load(name):\n'
+            '    return Problem(lambda x: float(x@x), [2., 1.], name=name)\n')
+        benchmark([stay, halve], plibs=[f'wording_library_{count}'], custom_problem_libs_path=library, n_jobs=1,
+                  max_tol_order=1, score_only=True, solver_verbose=0, savepath=str(tmp_path))
+        assert expected in ' '.join(capsys.readouterr().out.split())

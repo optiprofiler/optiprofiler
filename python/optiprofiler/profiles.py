@@ -2759,7 +2759,8 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
         profile_options_log['_eval_report_enabled'] = True
     if not profile_options[ProfileOption.SILENT]:
         logger.info('')
-        logger.info(f'There are {n_problems} problems selected from "{plib}" to test.')
+        logger.info(f'There is 1 problem selected from "{plib}" to test.' if n_problems == 1
+                    else f'There are {n_problems} problems selected from "{plib}" to test.')
         if solver_aliases_used:
             _log_solver_aliases(logger, profile_options[ProfileOption.SOLVER_NAMES], profile_options_log[_SOLVER_LOG_NAMES_KEY])
 
