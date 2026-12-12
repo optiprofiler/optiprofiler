@@ -147,10 +147,13 @@ accept the bound-constrained signature ``solver(fun, x0, xl, xu)``.
 
 .. note::
 
-    A few problems of S2MPJ are much more expensive to evaluate in Python than the others: ``SPECAN``,
-    ``FBRAIN3LS``, ``FBRAIN2LS``, ``VESUVIALS``, ``VESUVIOLS`` and ``VESUVIOULS`` (dimension 4 to 9) each take a
-    tenth of a second or more per function evaluation, so a selection that includes them can take hours with
-    solvers that use their whole budget. While you try things out, leave them out with, for example,
+    A few problems of S2MPJ are much more expensive to evaluate in Python than the others. One evaluation of the
+    objective function took, on a Linux workstation: ``SPECAN`` (dimension 9) 0.55 s, ``FBRAIN3LS`` (dimension 6)
+    0.28 s, ``FBRAIN2LS`` (dimension 4) 0.21 s, and ``VESUVIALS``, ``VESUVIOLS`` and ``VESUVIOULS`` (dimension 8)
+    0.16 s each, while the other 556 problems of dimension at most 10 take less than a second together. With the
+    default budget of 500 n evaluations, one run of a solver that uses its whole budget takes about 40 minutes on
+    ``SPECAN`` alone, so a selection that includes these problems can take hours. While you try things out, leave
+    them out with, for example,
     ``excludelist=['SPECAN', 'FBRAIN3LS', 'FBRAIN2LS', 'VESUVIALS', 'VESUVIOLS', 'VESUVIOULS']``.
 
 For the deterministic noisy variant from Moré and Wild's benchmarking model,
