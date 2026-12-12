@@ -336,3 +336,54 @@ def test_a_folder_of_results_that_cannot_be_created_is_reported_before_solving(t
     with pytest.raises(ValueError, match='The folder of the results cannot be created .options savepath and benchmark_id.: .*Permission denied'):
         run(tmp_path, score_only=False, draw_hist_plots='none')
     assert not CALLS
+
+
+def test_a_merit_function_that_returns_no_number_is_named_in_the_error(tmp_path):
+    # The merit function is first called after the solvers; NumPy reported a text that it returned as
+    # "could not convert string to float", which named neither the option nor the function.
+    with pytest.raises(TypeError, match="Option merit_fun must return a real number; for fun_value = .* it returned 'bad'"):
+        run_library(tmp_path, merit_fun=lambda fun_value, maxcv_value, maxcv_init: 'bad')
+    assert CALLS == ['stay', 'zero']
+    with pytest.raises(TypeError, match='Option merit_fun must return a real number; .* it returned 1j'):
+        run_library(tmp_path, merit_fun=lambda fun_value, maxcv_value, maxcv_init: 1j)
+    # An error that the function raises itself is not replaced.
+    with pytest.raises(ArithmeticError, match='deliberate failure'):
+        run_library(tmp_path, merit_fun=fail)
+
+
+CUSTOM_MISTAKES = [
+    ('mod_x0', lambda rng, problem: np.ones(4), ValueError,
+     'Option `mod_x0` of the custom feature must return the initial point of the modified problem, a vector of 2 real '
+     'numbers .the dimension of the problem.; it returned an array of the shape .4,.'),
+    ('mod_x0', lambda rng, problem: 1.0, ValueError, 'Option `mod_x0` of the custom feature must return .* it returned 1.0'),
+    ('mod_x0', lambda rng, problem: 'here', ValueError, "Option `mod_x0` of the custom feature must return .* it returned 'here'"),
+    ('mod_affine', lambda rng, problem: 1.0, TypeError,
+     'Option `mod_affine` of the custom feature must return the 3 values .A, b, inv.; it returned 1.0'),
+    ('mod_affine', lambda rng, problem: (np.eye(2), np.zeros(2)), TypeError,
+     'Option `mod_affine` of the custom feature must return the 3 values'),
+    ('mod_bounds', lambda rng, problem: 1.0, TypeError,
+     'Option `mod_bounds` of the custom feature must return the 2 values .xl, xu.; it returned 1.0'),
+    ('mod_linear_ub', lambda rng, problem: None, TypeError,
+     'Option `mod_linear_ub` of the custom feature must return the 2 values .aub, bub.; it returned None'),
+    ('mod_linear_eq', lambda rng, problem: 1.0, TypeError,
+     'Option `mod_linear_eq` of the custom feature must return the 2 values .aeq, beq.; it returned 1.0'),
+]
+
+
+@pytest.mark.parametrize('name, function, error, message', CUSTOM_MISTAKES)
+def test_a_modifier_of_the_custom_feature_that_returns_the_wrong_thing_is_named(tmp_path, name, function, error, message):
+    with pytest.raises(error, match=message):
+        run(tmp_path, feature_name='custom', **{name: function})
+    assert not CALLS
+
+
+def test_modifiers_of_the_custom_feature_that_return_the_right_things_work(tmp_path):
+    scores = run(tmp_path, feature_name='custom', mod_x0=lambda rng, problem: problem.x0 + 1.0,
+                 mod_affine=lambda rng, problem: (2.0 * np.eye(problem.n), np.zeros(problem.n), 0.5 * np.eye(problem.n)))[0]
+    assert scores.shape == (2,)
+    assert CALLS == ['stay', 'zero']
+    # A pair of bounds is taken as it is returned (the solvers of this file take no bounds, so
+    # the modified problem is only built here).
+    featured = FeaturedProblem(Problem(lambda x: float(x @ x), [2.0, 1.0]),
+                               Feature('custom', mod_bounds=lambda rng, problem: [np.full(2, -10.0), np.full(2, 10.0)]), 10, 0)
+    assert featured.xl.tolist() == [-10.0, -10.0] and featured.xu.tolist() == [10.0, 10.0]
