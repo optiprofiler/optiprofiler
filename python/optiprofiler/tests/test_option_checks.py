@@ -416,3 +416,76 @@ def test_a_condition_factor_that_overflows_is_named(tmp_path):
         run(tmp_path, feature_name='linearly_transformed', condition_factor=2.0 ** 70)
     assert not CALLS
     assert run(tmp_path, feature_name='linearly_transformed', condition_factor=4)[0].shape == (2,)
+
+
+
+TEXT_MISTAKES = [
+    (dict(solver_names=['$x_{k$', 'b']), r"Option solver_names\[0\] = '\$x_\{k\$' cannot be written on the figures: Matplotlib cannot draw it"),
+    (dict(ylabel_data_profile='Data profiles $\\frac{1}{$ (%s)'), 'Option ylabel_data_profile = .* cannot be written on the figures: Matplotlib cannot draw it'),
+    (dict(xlabel_performance_profile='$\\undefined{x}$'), 'Option xlabel_performance_profile = .* cannot be written on the figures'),
+]
+
+
+@pytest.mark.parametrize('options, message', TEXT_MISTAKES)
+def test_a_text_that_cannot_be_drawn_is_refused_before_solving(tmp_path, options, message):
+    # The names of the solvers and the labels are written on the figures after the runs; a formula
+    # that does not close failed when the first figure was drawn.
+    with pytest.raises(ValueError, match=message):
+        run(tmp_path, score_only=False, plot_options={'rc': {'text.usetex': False}}, **options)
+    assert not CALLS
+    assert not (tmp_path / 'out').exists()
+    # A run that draws nothing does not look at the texts.
+    assert run(tmp_path, plot_options={'rc': {'text.usetex': False}}, **options)[0].shape == (2,)
+
+
+def test_texts_that_can_be_drawn_are_accepted_as_before(tmp_path):
+    scores = run(tmp_path, score_only=False, draw_hist_plots='none', plot_options={'rc': {'text.usetex': False}},
+                 solver_names=['GD-fd $x_k$', '50% \\alpha_{k}^2 $ & #1 ~ {a}'],
+                 xlabel_data_profile='Simplex gradients, $N_f / (n + 1)$', ylabel_data_profile='Data (%s), 100%%')[0]
+    assert scores.shape == (2,)
+    assert CALLS == ['stay', 'zero']
+    # A character that the font lacks is drawn as an empty box, with a warning of Matplotlib, as before.
+    scores = run(tmp_path, score_only=False, draw_hist_plots='none', plot_options={'rc': {'text.usetex': False}},
+                 solver_names=['\u6c42\u89e3\u5668', 'solver \u00e9'])[0]
+    assert scores.shape == (2,)
+
+
+def test_with_latex_only_the_texts_that_can_fail_are_drawn(monkeypatch):
+    # Each text costs a run of latex, so the check draws a name only if it has a character that is
+    # not ASCII (the name is escaped otherwise) and a label only if it is not a default.
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    from optiprofiler import plotting
+    from optiprofiler.profile_utils import get_default_profile_options
+
+    drawn = []
+
+    def draw(canvas):
+        text = canvas.figure.texts[0].get_text()
+        drawn.append(text)
+        if any(ord(character) > 255 for character in text):
+            raise RuntimeError('latex was not able to process the following string: ' + repr(text.encode('unicode_escape')))
+
+    monkeypatch.setattr(FigureCanvasAgg, 'draw', draw)
+    monkeypatch.setattr(plotting, 'set_profile_context', lambda options: {'text.usetex': True})
+    options = get_default_profile_options([stay, zero], Feature('plain'), {'solver_names': ['a_b', '50%']})
+    plotting.check_texts_can_be_drawn(options['solver_names'], options)
+    assert drawn == []
+    options['xlabel_data_profile'] = 'Gradients $N$'
+    options['ylabel_data_profile'] = 'Data (%s), 100%'
+    plotting.check_texts_can_be_drawn(['solver \u00e9', 'b'], options)
+    assert drawn == ['solver \u00e9', 'Gradients $N$', 'Data (10^{-1}), 100\\%']
+    with pytest.raises(ValueError, match="Option solver_names\\[1\\] = '\u6c42\u89e3\u5668' cannot be written on the figures: LaTeX, which "
+                                         'writes the text of the figures because a latex executable was found, cannot typeset it '
+                                         ".latex was not able to process .*. Give a text that LaTeX can typeset, or turn LaTeX off "
+                                         "with plot_options=.'rc': .'text.usetex': False"):
+        plotting.check_texts_can_be_drawn(['a', '\u6c42\u89e3\u5668'], options)
+
+
+@pytest.mark.skipif(__import__('shutil').which('latex') is None, reason='no latex executable')
+def test_a_name_that_latex_cannot_typeset_is_refused_before_solving(tmp_path):
+    with pytest.raises(ValueError, match='Option solver_names\\[0\\] = .* cannot be written on the figures: LaTeX'):
+        run(tmp_path, score_only=False, solver_names=['\u6c42\u89e3\u5668', 'b'])
+    assert not CALLS
+    assert not (tmp_path / 'out').exists()
+    assert run(tmp_path, score_only=False, draw_hist_plots='none', solver_names=['solver \u00e9', 'a_b 50% $ #'])[0].shape == (2,)

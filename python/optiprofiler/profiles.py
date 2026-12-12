@@ -41,7 +41,8 @@ from .experiment import ABSENT, PLAIN_REFERENCE, PRIMARY, resolve_plan
 from .feature_definitions import reject_flat_stage_options
 from .provenance import archived_feature_name, archived_feature_names, effective_specification, feature_pipeline_text
 from .benchmark_options import REFINED_SCHEMA
-from .plotting import draw_hist, set_profile_context, format_float_scientific_latex, draw_profiles, summary_legend_extra_width, format_profile_text
+from .plotting import (check_texts_can_be_drawn, draw_hist, set_profile_context, format_float_scientific_latex, draw_profiles,
+                       summary_legend_extra_width, format_profile_text)
 from .plot_options import apply_plot_options
 
 
@@ -1325,6 +1326,10 @@ def _benchmark(
 
     # Set the options for plotting.
     profile_context = set_profile_context(profile_options)
+    if not profile_options[ProfileOption.SCORE_ONLY]:
+        # The texts of the user are written on the figures after the runs; one that cannot be
+        # written is found now.
+        check_texts_can_be_drawn(solver_names, profile_options)
     if not profile_options[ProfileOption.SILENT]:
         if profile_context.get('text.usetex', False):
             print_log_message('INFO', 'Rendering plot text with LaTeX (a latex executable was found on the PATH).')

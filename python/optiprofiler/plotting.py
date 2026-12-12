@@ -85,6 +85,66 @@ def format_tolerance_label(template, tolerance_latex, usetex):
     return ''.join(pieces)
 
 
+# The defaults of the six label options, which LaTeX and Matplotlib are known to draw.
+_KNOWN_LABELS = frozenset({
+    'Performance ratio', 'Performance profiles ($\\mathrm{tol} = %s$)', 'Number of simplex gradients',
+    'Data profiles ($\\mathrm{tol} = %s$)', 'Problem', 'Log-ratio profiles ($\\mathrm{tol} = %s$)'})
+
+
+def check_texts_can_be_drawn(solver_names, profile_options):
+    """
+    Draw the texts that the user supplies for the figures once, before any solver runs.
+
+    The names of the solvers and the labels of the axes are written on the figures. A text that
+    the text backend cannot draw fails when the first figure is drawn, which is after all the
+    solvers have run: with LaTeX, a name with a character outside its fonts (a Chinese or a
+    Greek name); with either backend, a label whose formula does not close. Such a text is
+    refused here, with the name of its option.
+
+    With LaTeX each text costs a run of ``latex``, so only the texts that can fail are drawn:
+    a name is escaped and cannot fail unless it has a character that is not ASCII, and the
+    default labels are known. Without LaTeX every text is drawn; a missing glyph is then only a
+    warning of Matplotlib, as it is in the figures.
+    """
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    profile_context = set_profile_context(profile_options)
+    usetex = bool(profile_context.get('text.usetex', False))
+    _, tolerance_latex = format_float_scientific_latex(1e-1)
+    texts = []
+    for i, name in enumerate(solver_names):
+        if not usetex or not str(name).isascii():
+            texts.append((f'{ProfileOption.SOLVER_NAMES.value}[{i}]', str(name), format_profile_text(name, profile_context)))
+    for key in (ProfileOption.XLABEL_PERFORMANCE_PROFILE, ProfileOption.XLABEL_DATA_PROFILE, ProfileOption.XLABEL_LOG_RATIO_PROFILE,
+                ProfileOption.YLABEL_PERFORMANCE_PROFILE, ProfileOption.YLABEL_DATA_PROFILE, ProfileOption.YLABEL_LOG_RATIO_PROFILE):
+        label = profile_options.get(key)
+        if not label or (usetex and label in _KNOWN_LABELS):
+            continue
+        drawn = format_tolerance_label(label, tolerance_latex, usetex) if key.value.startswith('ylabel') else label
+        texts.append((key.value, label, drawn))
+    for option, given, drawn in texts:
+        figure = Figure(figsize=(1, 1))
+        FigureCanvasAgg(figure)
+        try:
+            with matplotlib.rc_context(profile_context), warnings.catch_warnings():
+                warnings.simplefilter('ignore')
+                figure.text(0.5, 0.5, drawn)
+                figure.canvas.draw()
+        except Exception as exc:
+            reason = ' '.join(str(exc).split())
+            if len(reason) > 160:
+                reason = reason[:157] + '...'
+            if usetex:
+                how = ('LaTeX, which writes the text of the figures because a latex executable was found, cannot '
+                       f"typeset it ({reason}). Give a text that LaTeX can typeset, or turn LaTeX off with "
+                       "plot_options={'rc': {'text.usetex': False}}.")
+            else:
+                how = f'Matplotlib cannot draw it ({reason}).'
+            raise ValueError(f'Option {option} = {given!r} cannot be written on the figures: {how}') from exc
+        finally:
+            figure.clear()
+
+
 def _tolerance_label(profile_options, key, tolerance_latex):
     usetex = set_profile_context(profile_options).get('text.usetex', False)
     return format_tolerance_label(profile_options[key], tolerance_latex, usetex)
