@@ -1439,6 +1439,22 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 continue;
             end
 
+            % A solver that does not stop within the budget is ended at two times the budget. Say
+            % once what that means, instead of a warning for each such run.
+            if isfield(results_plib, 'solver_evaluation_limit_stops') && any(results_plib.solver_evaluation_limit_stops(:)) ...
+                    && ~profile_options.(ProfileOptionKey.SILENT.value)
+                if profile_options.(ProfileOptionKey.SCORE_ONLY.value)
+                    where_listed = '.';
+                else
+                    where_listed = '; the runs are listed in report.txt.';
+                end
+                printOptiProfilerMessage('WARNING', sprintf(['%d of the %d solver runs on the problems of "%s" did not stop within the budget of ', ...
+                    'max_eval_factor * n = %g * n evaluations and were ended by OptiProfiler at two times the budget. Their histories are kept; ', ...
+                    'such a run has no output, so it never passes the output-based test. To avoid this, let the solvers use at most the budget%s'], ...
+                    nnz(results_plib.solver_evaluation_limit_stops), numel(results_plib.solver_evaluation_limit_stops), plib, ...
+                    profile_options.(ProfileOptionKey.MAX_EVAL_FACTOR.value), where_listed));
+            end
+
             % Compute merit values.
             if ~isempty(eval_report), eval_report.setStage('scoring', 'running'); end
             merit_fun = profile_options.(ProfileOptionKey.MERIT_FUN.value);

@@ -173,7 +173,13 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
                     solver_output_fallbacks(i_solver, i_run) = true;
                     solver_evaluation_limit_stops(i_solver, i_run) = featured_problem.evaluation_limit_reached;
                     if profile_options.(ProfileOptionKey.SOLVER_VERBOSE.value) ~= 0
-                        printOptiProfilerMessage('WARNING', sprintf('An error occurred while solving %s with %s (run %d/%d): %s', problem_name, solver_log_names{i_solver}, i_run, planned_runs(i_solver), shortenMessageForLog(Exception.message)));
+                        if solver_evaluation_limit_stops(i_solver, i_run)
+                            % Not a failure of the solver, and not worth a warning for each run: the
+                            % library that is being solved gets one warning for all of them.
+                            printOptiProfilerMessage('INFO', sprintf('%s did not stop within the budget on %s (run %d/%d): OptiProfiler ended the run after %d evaluations, two times the budget of %d.', solver_log_names{i_solver}, problem_name, i_run, planned_runs(i_solver), 2 * max_eval, max_eval));
+                        else
+                            printOptiProfilerMessage('WARNING', sprintf('An error occurred while solving %s with %s (run %d/%d): %s', problem_name, solver_log_names{i_solver}, i_run, planned_runs(i_solver), shortenMessageForLog(Exception.message)));
+                        end
                     end
                 end
 
