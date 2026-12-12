@@ -601,9 +601,11 @@ class EvalReport:
                               'histories': [], 'plots': [], 'target_work': [], 'diagnostics': []}
         # Preflight both names before reserving either. O_EXCL also closes the
         # race with another invocation; rollback only a still-owned empty file.
-        for target in (self.path, self.plot_path):
+        for target, what in ((self.path, 'report'), (self.plot_path, 'plot-data companion of the report')):
             if target.exists() or target.is_symlink():
-                raise FileExistsError(str(target))
+                # The bare path said neither which option was concerned nor what to do.
+                raise FileExistsError(f"Option report_path: the {what} '{target}' already exists. A report is never "
+                                      'overwritten: choose another path, or remove the file.')
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
         reserved = []
         try:

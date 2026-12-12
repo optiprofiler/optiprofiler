@@ -336,7 +336,9 @@ def test_collision_refuses_before_calling_solver_and_preserves_bytes(tmp_path):
     target = tmp_path / 'existing.json'
     target.write_text('owned by another evaluation')
     before = target.read_bytes()
-    with pytest.raises(FileExistsError):
+    # The error names the option, the file and what to do.
+    with pytest.raises(FileExistsError, match="Option report_path: the report '.*existing.json' already exists. "
+                                              'A report is never overwritten: choose another path, or remove the file.'):
         benchmark([stay, zero], report_path=target,
                   problem=Problem(lambda x: float(x @ x), [1.0]), score_only=True)
     assert target.read_bytes() == before
@@ -346,7 +348,7 @@ def test_companion_collision_refuses_before_execution_and_leaves_main_absent(tmp
     target = tmp_path / 'evaluation.json'
     companion = tmp_path / 'evaluation.plot_data.json'
     companion.write_bytes(b'owned by another evaluation')
-    with pytest.raises(FileExistsError):
+    with pytest.raises(FileExistsError, match="the plot-data companion of the report '.*evaluation.plot_data.json' already exists"):
         # Invalid solver/configuration would fail if preflight did not reject
         # the companion first; no numerical work is needed for this contract.
         benchmark(None, report_path=target, nonexistent_option=True)
