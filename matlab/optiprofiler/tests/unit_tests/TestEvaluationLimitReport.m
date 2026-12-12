@@ -158,5 +158,32 @@ classdef TestEvaluationLimitReport < matlab.unittest.TestCase
             testCase.verifyEmpty(names);
             testCase.verifySubstring(body, 'This part is empty.');
         end
+        function runEndedAtTwiceTheBudgetIsNotAnnouncedAsAnError(testCase)
+            % P has two variables and Q three: with max_eval_factor = 3 the budgets are 6 and 9 evaluations.
+            options = testCase.library();
+            options.plibs = {'limit_library'};
+            options.max_eval_factor = 3;
+            options.savepath = testCase.WorkDir;
+            options.silent = false;
+            options.score_only = true;
+            options.solver_names = {'never_stops', 'breaks', 'handles_the_stop', 'halves'};
+            solvers = {@TestEvaluationLimitReport.never_stops, @TestEvaluationLimitReport.breaks, ...
+                @TestEvaluationLimitReport.handles_the_stop, @TestEvaluationLimitReport.halves};
+            text = evalc('benchmark(solvers, options);');
+            text = regexprep(text, '\s+', ' ');
+            % Each such run is a line of information that says what happened ...
+            testCase.verifySubstring(text, ['[INFO ] never_stops did not stop within the budget on P (run 1/1): OptiProfiler ended the run after 12 ', ...
+                'evaluations, two times the budget of 6.']);
+            testCase.verifySubstring(text, 'never_stops did not stop within the budget on Q (run 1/1): OptiProfiler ended the run after 18 evaluations');
+            testCase.verifyEmpty(strfind(text, 'An error occurred while solving P with never_stops'));
+            % ... and the library gets one warning that says what it means and what to do.
+            testCase.verifyNumElements(strfind(text, 'solver runs on the problems of "limit_library" did not stop within the budget'), 1);
+            testCase.verifySubstring(text, ['[WARNING] 2 of the 8 solver runs on the problems of "limit_library" did not stop within the budget of ', ...
+                'max_eval_factor * n = 3 * n evaluations and were ended by OptiProfiler at two times the budget.']);
+            testCase.verifySubstring(text, 'such a run has no output, so it never passes the output-based test');
+            % A solver that fails by itself is still reported as an error, and a solver that handles the stop is not concerned.
+            testCase.verifySubstring(text, 'An error occurred while solving P with breaks (run 1/1)');
+            testCase.verifyEmpty(strfind(text, 'handles_the_stop did not stop'));
+        end
     end
 end
