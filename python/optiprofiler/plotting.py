@@ -21,6 +21,10 @@ _COMPACT_LEGEND_MIN_ROWS_PER_COLUMN = 10
 _LEGEND_MAX_WIDTH = 0.65
 _LEGEND_COMFORTABLE_FONTSIZE = 7.0
 _PROFILE_LABELSIZE = 12
+# A profile often runs along the frame: at 1 when a solver solves every problem within the plotted
+# range, at 0 when it solves none. Matplotlib draws the frame above lines, which hides such a curve
+# completely. The curves are drawn above the frame (2.5) and below the legend (5).
+_PROFILE_LINE_ZORDER = 2.6
 _PROFILE_TICK_LABELSIZE = 11
 _HISTORY_LABELSIZE = 12
 _HISTORY_TICK_LABELSIZE = 11
@@ -332,7 +336,8 @@ def _draw_performance_data_profiles(ax, x, y, solver_names, profile_options):
             line_style = line_styles[i_solver % len(line_styles)]
             line_width = line_widths[i_solver % len(line_widths)]
 
-            handles.extend(ax.plot(x_stairs, y_mean_stairs, label=solver_names[i_solver], color=color, linestyle=line_style, linewidth=line_width))
+            handles.extend(ax.plot(x_stairs, y_mean_stairs, label=solver_names[i_solver], color=color, linestyle=line_style, linewidth=line_width,
+                                   zorder=_PROFILE_LINE_ZORDER))
             if item['band_visible']:
                 ax.fill_between(x_stairs, y_lower_stairs, y_upper_stairs, color=color, alpha=0.2)
         
