@@ -202,7 +202,8 @@ end
 
 function drawLogRatioDetail(ax_log_ratio, x_log_ratio, y_log_ratio, ratio_max_log_ratio, n_solvers_fail, solver_names, profile_options, tolerance_latex)
     drawLogRatioProfiles(ax_log_ratio, x_log_ratio, y_log_ratio, ratio_max_log_ratio, n_solvers_fail, solver_names, profile_options);
-    set(ax_log_ratio, 'FontSize', 10);
+    % The tick labels use the font of the other profiles (the axis labels below already do).
+    set(ax_log_ratio, 'FontSize', 10, 'TickLabelInterpreter', 'latex');
     % Set x-axis labels.
     if ~isempty(profile_options.(ProfileOptionKey.XLABEL_LOG_RATIO_PROFILE.value))
         xlabel_str = profile_options.(ProfileOptionKey.XLABEL_LOG_RATIO_PROFILE.value);
