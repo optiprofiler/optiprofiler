@@ -3,7 +3,7 @@ function drawLogRatioProfiles(ax, x, y, ratio_max, n_solvers_equal, solver_names
 
     n_problems = length(x);
     if ~isfinite(ratio_max) || ratio_max <= 0
-        ratio_max = eps;
+        ratio_max = 1;
     end
     n_below = sum(y < 0) - n_solvers_equal;
     n_above = sum(y > 0) - n_solvers_equal;

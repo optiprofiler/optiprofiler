@@ -11,7 +11,13 @@ function [x_perf, y_perf, ratio_max_perf, x_data, y_data, ratio_max_data, curves
         % We output the log2(x_perf) and log2(ratio_max_perf). This is because we want the x-axis is in log2 scale in the performance profile.
         x_perf(isfinite(x_perf)) = log2(x_perf(isfinite(x_perf)));
         if ratio_max_perf > eps
-            ratio_max_perf = max(log2(ratio_max_perf), eps);
+            ratio_max_perf = log2(ratio_max_perf);
+            if ratio_max_perf <= eps
+                % Every solver that solves a problem solves it with the least work: all the
+                % ratios are 1, and their logarithm gives the axis no width. The axis then
+                % spans one unit (the ratios from 1 to 2), not machine epsilon.
+                ratio_max_perf = 1;
+            end
         end
     end
     x_perf(isinf(x_perf)) = 1.1 * ratio_max_perf;
