@@ -1305,6 +1305,10 @@ def _benchmark(
     if primary_plan.origin == 'randomized_solvers' and (ProfileOption.SILENT not in profile_options or not profile_options[ProfileOption.SILENT]):
         print_log_message('INFO', f'We set {ProfileOption.N_RUNS} to 5 since it is not specified and at least one solver is randomized.')
     
+    # The selection options of this call itself: a library that is not bundled is told when a
+    # problem that it selected does not satisfy them (the defaults are not held against it).
+    explicit_selection = {option.value: problem_options[option] for option in _SELECTION_OPTIONS if option in problem_options}
+
     # Set default values for the unspecified options.
     problem_options = get_default_problem_options(problem_options)
     profile_options = get_default_profile_options(solvers, feature, profile_options)
@@ -1696,7 +1700,8 @@ def _benchmark(
             # Solve all the problems from the current problem library with the specified options and get the computation results.
             try:
                 results_plib = _solve_all_problems(solvers, plib, feature, primary_plan, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue, input_route=feature_input, feature_stamp_origin=feature_stamp_origin,
-                                                  _selected=n_selected, **({'_report': report} if report is not None else {}))
+                                                  _selected=n_selected, _explicit_selection=explicit_selection,
+                                                  **({'_report': report} if report is not None else {}))
             except UnguardedScriptError:
                 # The workers could not start (the script has no `if __name__ == '__main__':`
                 # guard), so nothing was solved. The folder that this call created for the
@@ -2670,7 +2675,7 @@ def _resolve_benchmark_plib_options(problem_options):
     }
 
 
-def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, _report=None, _report_role='primary', input_route=None, feature_stamp_origin=None, _selected=None):
+def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, _report=None, _report_role='primary', input_route=None, feature_stamp_origin=None, _selected=None, _explicit_selection=None):
     """
     Solve all problems in plib satisfying problem_options using solvers in the solvers and stores the computing results.
     """
@@ -2766,6 +2771,10 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
     profile_options_log[_N_SELECTED_PROBLEMS_KEY] = n_problems
     if _report is not None:
         profile_options_log['_eval_report_enabled'] = True
+    if _explicit_selection and not library_ref.is_builtin:
+        # The selector of a library applies the selection options itself. The bundled libraries
+        # do; another library may not, and then solves problems that the caller excluded.
+        profile_options_log[_EXPLICIT_SELECTION_KEY] = dict(_explicit_selection)
     if not profile_options[ProfileOption.SILENT]:
         logger.info('')
         logger.info(f'There is 1 problem selected from "{plib}" to test.' if n_problems == 1
@@ -2834,6 +2843,7 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
     # Scalar facts and bounded prepared plot arrays cross the process boundary,
     # never the parent collector or extra raw history copies.
     completed_results = []
+    selection_mismatches = []
     for result in results:
         if result is None:
             continue
@@ -2842,10 +2852,25 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
                 _report.record_load_failure(plib, role=_report_role,
                                             **result['_eval_report_failure'])
             continue
+        mismatch = result.pop(_SELECTION_MISMATCH_KEY, None)
+        if mismatch:
+            selection_mismatches.append(f"{result['problem_name']} ({mismatch})")
         if _report is not None:
             _report.add_problem(result, plib, role=_report_role)
         completed_results.append(result)
     results = completed_results
+    if selection_mismatches:
+        # One warning for the library. `silent` does not suppress it: the results hold problems
+        # that the options of the call excluded.
+        shown = '; '.join(selection_mismatches[:5])
+        if len(selection_mismatches) > 5:
+            shown += f'; and {len(selection_mismatches) - 5} more'
+        logger.warning(
+            f'{len(selection_mismatches)} of the {n_problems} problems that the problem library "{plib}" selected do not '
+            f'satisfy the selection options of this call: {shown}. The selector of a problem library has to apply '
+            'the options ptype, mindim, maxdim, minb, maxb, minlcon, maxlcon, minnlcon, maxnlcon, mincon and maxcon '
+            'that it receives; OptiProfiler solves the problems that the selector returns, so these are in the results.'
+        )
     n_problems = len(results)
 
     if n_problems == 0:
@@ -2991,8 +3016,54 @@ def _solve_one_problem_wrapper(solvers, feature, plan, problem_name, len_problem
             return {'_eval_report_failure': {'problem': problem_name,
                                             'exception_type': type(exc).__name__}}
         return None
+    mismatch = _selection_mismatch(problem, profile_options.get(_EXPLICIT_SELECTION_KEY))
     result = _solve_one_problem(solvers, problem, feature, plan, problem_name, len_problem_names, profile_options, is_plot, path_hist_plots)
+    if mismatch and isinstance(result, dict):
+        result[_SELECTION_MISMATCH_KEY] = mismatch
     return result
+
+
+# The selection options that the caller gave explicitly, passed to the tasks of a library that is
+# not bundled, and what a loaded problem does not satisfy of them (see `_selection_mismatch`).
+_EXPLICIT_SELECTION_KEY = '_explicit_selection'
+_SELECTION_MISMATCH_KEY = '_selection_mismatch'
+_SELECTION_OPTIONS = (
+    ProblemOption.PTYPE, ProblemOption.MINDIM, ProblemOption.MAXDIM, ProblemOption.MINB, ProblemOption.MAXB,
+    ProblemOption.MINLCON, ProblemOption.MAXLCON, ProblemOption.MINNLCON, ProblemOption.MAXNLCON,
+    ProblemOption.MINCON, ProblemOption.MAXCON)
+
+
+def _selection_mismatch(problem, selection):
+    """
+    What a loaded problem does not satisfy of the selection options of the call, as a short text.
+
+    The text is empty when the problem satisfies them all, or when there is nothing to check.
+    Only the properties that the given options concern are read from the problem.
+    """
+    if not selection:
+        return ''
+    sizes = ((ProblemOption.MINDIM, ProblemOption.MAXDIM, 'dimension', 'n'),
+             (ProblemOption.MINB, ProblemOption.MAXB, 'number of bound constraints', 'mb'),
+             (ProblemOption.MINLCON, ProblemOption.MAXLCON, 'number of linear constraints', 'mlcon'),
+             (ProblemOption.MINNLCON, ProblemOption.MAXNLCON, 'number of nonlinear constraints', 'mnlcon'),
+             (ProblemOption.MINCON, ProblemOption.MAXCON, 'number of constraints', 'mcon'))
+    reasons = []
+    try:
+        if ProblemOption.PTYPE.value in selection and problem.ptype not in selection[ProblemOption.PTYPE.value]:
+            reasons.append(f"type '{problem.ptype}' is not in ptype = '{selection[ProblemOption.PTYPE.value]}'")
+        for lower, upper, label, attribute in sizes:
+            lower, upper = lower.value, upper.value
+            if lower not in selection and upper not in selection:
+                continue
+            size = getattr(problem, attribute)
+            if lower in selection and size < selection[lower]:
+                reasons.append(f'{label} {size} < {lower} = {selection[lower]}')
+            if upper in selection and size > selection[upper]:
+                reasons.append(f'{label} {size} > {upper} = {selection[upper]}')
+    except Exception:
+        # A problem whose properties cannot be read is the business of the run, not of this check.
+        return ''
+    return ', '.join(reasons)
 
 
 def _safe_history_pdf_file_name(problem_name):
