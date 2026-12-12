@@ -911,7 +911,7 @@ def test_report_captures_rendering_merit_without_extra_stateful_callback_calls(t
     def capture(self, *args, **kwargs):
         for ax in self.axes:
             if 'merit function' in ax.get_ylabel().lower():
-                mode = 'cummin' if 'cummin' in ax.get_ylabel().lower() else 'raw'
+                mode = 'cummin' if 'cumulative minimum' in ax.get_ylabel().lower() else 'raw'
                 captured[mode] = [line.get_ydata().tolist() for line in ax.lines]
         return original_savefig(self, *args, **kwargs)
     monkeypatch.setattr(Figure, 'savefig', capture)  # Export I/O observation only.

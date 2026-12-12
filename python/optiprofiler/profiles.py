@@ -3112,8 +3112,6 @@ def _save_problem_history_pdf(pdf_path, mode, problem_name, problem_type, proble
         try:
             title_text = _format_problem_feature_title(problem_name, profile_options[ProfileOption.FEATURE_STAMP], profile_context)
             title_fontsize = _history_title_fontsize(title_text, default_width)
-            if mode == 'combined':
-                fig_summary.suptitle(title_text, fontsize=title_fontsize).set_gid('optiprofiler-title')
 
             axs_summary = []
             for i_row in range(n_rows):
@@ -3130,10 +3128,12 @@ def _save_problem_history_pdf(pdf_path, mode, problem_name, problem_type, proble
                           solver_names, cell_axs_summary, is_cum, problem_type, problem_dim, n_eval,
                           profile_options, default_height, show_xlabel=i_row == n_rows - 1)
 
-            if mode != 'combined':
-                axs_summary[n_cols // 2].set_title(title_text, fontsize=title_fontsize, pad=8)
+            # The title stands above the middle panel of the first row, which is the middle of the
+            # panels. (A title of the figure is centred on the page, whose left part holds the
+            # labels of the y-axes: it stood left of the middle of the panels, far above them.)
+            axs_summary[n_cols // 2].set_title(title_text, fontsize=title_fontsize, pad=8).set_gid('optiprofiler-title')
             if mode == 'combined':
-                fig_summary.tight_layout(rect=[0.055, 0.04, 0.98, 0.97], h_pad=2.0, w_pad=1.5)
+                fig_summary.tight_layout(rect=[0.055, 0.04, 0.98, 0.98], h_pad=2.0, w_pad=1.5)
             else:
                 fig_summary.tight_layout(rect=[0.055, 0.055, 0.98, 0.98], h_pad=1.2, w_pad=1.5)
 

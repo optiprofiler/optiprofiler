@@ -33,6 +33,10 @@ _HISTORY_LABELSIZE = 12
 _HISTORY_TICK_LABELSIZE = 11
 _HISTORY_LEGEND_FONTSIZE = 10
 _HISTORY_YLABEL_PAD = 18
+# The longest first line that a y label of a history plot can have: of a constrained problem (three
+# panels in a row), and of an unconstrained one (one panel).
+_HISTORY_LONGEST_LABEL = 'Cumulative minimum of maximum constraint violations'
+_HISTORY_LONGEST_LABEL_UNCONSTRAINED = 'Cumulative minimum of function values'
 # A display limit, never an oracle/score/data limit. Squared deviations, run
 # means and axis margins retain ample float64 headroom below overflow.
 _HISTORY_DISPLAY_LIMIT = 1e100
@@ -826,10 +830,16 @@ def draw_hist(fun_histories, maxcv_histories, merit_histories, fun_init, maxcv_i
     default_height_px = default_height * dpi
     profile_context = set_profile_context(profile_options)
     
+    # All the labels of a page have one font size, the one with which the longest label that the
+    # page can have is not longer than a panel is high. (A size for each label, counted from its
+    # text with the LaTeX markup of the shift, drew the labels of the middle panels much smaller.)
+    longest_label = _HISTORY_LONGEST_LABEL_UNCONSTRAINED if ptype == 'u' else _HISTORY_LONGEST_LABEL
+    label_fontsize = min(10, 1.2 * default_height_px / len(longest_label), _HISTORY_LABELSIZE)
+
     def set_hist_ylabel(ax, base_label, y_shift, formatted_shift):
         """Label the y-axis; the note about a shift of the values is a second line of the label."""
         if y_shift > 0:
-            label = f"{base_label} shifted above by ${formatted_shift}$"
+            label = '\n'.join([base_label, f"shifted up by ${formatted_shift}$"])
         else:
             label = base_label
         with matplotlib.rc_context(profile_context):
@@ -839,7 +849,7 @@ def draw_hist(fun_histories, maxcv_histories, merit_histories, fun_init, maxcv_i
     y_shift_fun = compute_y_shift(fun_histories, profile_options)
     draw_fun_maxcv_merit_hist(list_axs_summary[0], fun_histories, solver_names, is_cum, problem_n, y_shift_fun, n_eval, profile_options, show_xlabel)
     _, formatted_fun_shift = format_float_scientific_latex(y_shift_fun)
-    base_label_fun = "Cummin of function values" if is_cum else "Function values"
+    base_label_fun = "Cumulative minimum of function values" if is_cum else "Function values"
     set_hist_ylabel(list_axs_summary[0], base_label_fun, y_shift_fun, formatted_fun_shift)
     
     # Return early for unconstrained problems.
@@ -852,12 +862,12 @@ def draw_hist(fun_histories, maxcv_histories, merit_histories, fun_init, maxcv_i
     
     draw_fun_maxcv_merit_hist(list_axs_summary[1], maxcv_histories, solver_names, is_cum, problem_n, y_shift_maxcv, n_eval, profile_options, show_xlabel)
     _, formatted_maxcv_shift = format_float_scientific_latex(y_shift_maxcv)
-    base_label_maxcv = "Cummin of maximum constraint violations" if is_cum else "Maximum constraint violations"
+    base_label_maxcv = "Cumulative minimum of maximum constraint violations" if is_cum else "Maximum constraint violations"
     set_hist_ylabel(list_axs_summary[1], base_label_maxcv, y_shift_maxcv, formatted_maxcv_shift)
     
     draw_fun_maxcv_merit_hist(list_axs_summary[2], merit_histories, solver_names, is_cum, problem_n, y_shift_merit, n_eval, profile_options, show_xlabel)
     _, formatted_merit_shift = format_float_scientific_latex(y_shift_merit)
-    base_label_merit = "Cummin of merit function values" if is_cum else "Merit function values"
+    base_label_merit = "Cumulative minimum of merit function values" if is_cum else "Merit function values"
     set_hist_ylabel(list_axs_summary[2], base_label_merit, y_shift_merit, formatted_merit_shift)
 
 
