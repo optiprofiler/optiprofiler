@@ -37,7 +37,8 @@ listed under the parameter ``solvers`` of :func:`~optiprofiler.benchmark`. Save 
         print(solver_scores)
 
 The ``if __name__ == '__main__':`` guard is required: by default the problems are solved in parallel by worker
-processes, and each of them imports the script again (see :ref:`py_callable_picklability`). The examples below
+processes, and each of them imports the script again (see :ref:`py_callable_picklability`). Without the guard,
+``benchmark`` stops with an ``UnguardedScriptError`` that says so, and leaves no folder behind. The examples below
 call ``benchmark`` in the same way.
 
 This benchmarks the two solvers under the default test setting, which means the ``'plain'`` feature (see
