@@ -98,6 +98,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
     % another library may not, and then solves problems that the caller excluded.
     check_selection = ~isempty(fieldnames(explicit_selection)) && ~isBundledProblemLibrary(plib);
     selection_mismatches = cell(1, n_problems);
+    projection_failures = cell(1, n_problems);
     capture_presentation = ~isempty(eval_report);
     if ~profile_options.(ProfileOptionKey.SILENT.value)
         fprintf('\n');
@@ -131,6 +132,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
             problem_name = problem_names{i_problem};
             load_failure_ids{i_problem} = '';
             selection_mismatches{i_problem} = '';
+            projection_failures{i_problem} = '';
             % Load the problem.
             try
                 if ~profile_options.(ProfileOptionKey.SILENT.value)
@@ -161,7 +163,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
             if check_selection
                 selection_mismatches{i_problem} = selectionMismatch(problem, explicit_selection);
             end
-            result = solveOneProblem(solvers, problem, feature, problem_name, len_problem_names, profile_options_log, is_plot, path_hist_plots, capture_presentation, experiment_plan);
+            [result, projection_failures{i_problem}] = solveOneProblem(solvers, problem, feature, problem_name, len_problem_names, profile_options_log, is_plot, path_hist_plots, capture_presentation, experiment_plan);
             tmp_results{i_problem} = result;
         end
     else
@@ -169,6 +171,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
             problem_name = problem_names{i_problem};
             load_failure_ids{i_problem} = '';
             selection_mismatches{i_problem} = '';
+            projection_failures{i_problem} = '';
             % Load the problem.
             try
                 if ~profile_options.(ProfileOptionKey.SILENT.value)
@@ -199,7 +202,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
             if check_selection
                 selection_mismatches{i_problem} = selectionMismatch(problem, explicit_selection);
             end
-            result = solveOneProblem(solvers, problem, feature, problem_name, len_problem_names, profile_options_log, is_plot, path_hist_plots, capture_presentation, experiment_plan);
+            [result, projection_failures{i_problem}] = solveOneProblem(solvers, problem, feature, problem_name, len_problem_names, profile_options_log, is_plot, path_hist_plots, capture_presentation, experiment_plan);
             tmp_results{i_problem} = result;
         end
     end
@@ -232,6 +235,18 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
         printOptiProfilerMessage('WARNING', sprintf(['%d of the %d problems that the problem library "%s" selected do not satisfy the selection options of this call: %s. ', ...
             'The selector of a problem library has to apply the options ptype, mindim, maxdim, minb, maxb, minlcon, maxlcon, minnlcon, maxnlcon, mincon and maxcon ', ...
             'that it receives; OptiProfiler solves the problems that the selector returns, so these are in the results.'], numel(outside), numel(problem_names), plib, shown));
+    end
+    % One warning for the initial points that could not be projected (option project_x0). `silent`
+    % does not suppress it: the solvers did not start where the call asked them to start.
+    unprojected = find(~cellfun(@isempty, projection_failures));
+    if ~isempty(unprojected)
+        listed = strjoin(problem_names(unprojected(1:min(5, numel(unprojected)))), ', ');
+        if numel(unprojected) > 5
+            listed = sprintf('%s and %d more', listed, numel(unprojected) - 5);
+        end
+        printOptiProfilerMessage('WARNING', sprintf(['The initial points of %d of the %d problems of "%s" could not be projected onto the feasible region ', ...
+            '(option project_x0): %s. The solvers started from the initial points of these problems. The reason for %s: %s'], ...
+            numel(unprojected), numel(problem_names), plib, listed, problem_names{unprojected(1)}, projection_failures{unprojected(1)}));
     end
     % Delete empty elements (struct) in tmp_results.
     tmp_results = tmp_results(~cellfun(@(x) isempty(fieldnames(x)), tmp_results));
