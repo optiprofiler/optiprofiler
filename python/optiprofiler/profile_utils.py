@@ -18,7 +18,7 @@ from . import scoring
 from .scoring import _default_merit, _default_score_fun, _default_score_weight_fun  # noqa: F401
 from .provenance import full_feature_stamp
 from .metadata import credential_free_urls
-from .utils import ProfileOption, ProblemOption, get_logger, print_log_message, shorten_log_message
+from .utils import ProfileOption, ProblemOption, get_logger, log_path, print_log_message, shorten_log_message
 
 
 def _is_positive_infinity(value):
@@ -915,7 +915,7 @@ def write_report(profile_options, results_plibs, path_report, path_readme_log):
         add_to_readme(path_readme_log, 'report.txt', 'File, the report file of the current experiment, recording problem names, timing information, and diagnostics such as merit_init = phi(x_0) = inf cases, abnormal solver terminations, and output fallbacks.')
     except Exception as exc:
         if not profile_options[ProfileOption.SILENT]:
-            logger.warning(f'Error occurred when writing the report to {path_report}.')
+            logger.warning(f'Error occurred when writing the report to {log_path(path_report)}.')
             logger.warning(f'Error message: {shorten_log_message(exc)}')
 
 
@@ -962,15 +962,20 @@ def add_to_readme(path_readme, filename, description):
         content_str = content_str[0].upper() + content_str[1:]
 
     try:
-        wrapped_filename = textwrap.wrap(filename, width=name_width)
         wrapped_desc = textwrap.wrap(content_str, width=desc_width)
 
-        if not wrapped_filename:
+        entry = ''
+        if len(filename) > name_width:
+            # A name that is longer than its column is not divided (a name copied from the
+            # table must be the name of the file): it takes a line of its own, and its type
+            # and description follow on the next line.
+            entry = filename + '\n'
             wrapped_filename = ['']
+        else:
+            wrapped_filename = [filename]
 
         n_lines = max(len(wrapped_filename), len(wrapped_desc))
 
-        entry = ''
         for i in range(n_lines):
             f_part = wrapped_filename[i] if i < len(wrapped_filename) else ''
             # Type only appears on the first line

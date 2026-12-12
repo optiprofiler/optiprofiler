@@ -13,7 +13,7 @@ import stat
 import uuid
 from typing import Dict, List, Any, Tuple, Optional, Union, Callable
 from pathlib import Path
-from optiprofiler.utils import ProfileOption, ProblemOption, print_log_message
+from optiprofiler.utils import ProfileOption, ProblemOption, log_path, print_log_message
 
 
 def _parse_experiment_time_stamp(value):
@@ -766,7 +766,7 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
         print()
         print_log_message('INFO', 'Information about the loaded experiment:')
         print_log_message('INFO', f'- Time stamp: {time_stamp}')
-        print_log_message('INFO', f'- Path: {path_experiment}')
+        print_log_message('INFO', f'- Path: {log_path(path_experiment)}')
         print_log_message('INFO', f'- Solvers: {", ".join(results_plibs[0]["solver_names"])}')
         if 'feature_stamp' in results_plibs[0]:
             print_log_message('INFO', f'- Feature stamp: {results_plibs[0]["feature_stamp"]}')
