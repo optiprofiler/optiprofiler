@@ -20,6 +20,9 @@ with a solver name of 62 characters.
 - `*_log-ratio_hist_1.png`: the names of the solvers in the corners and the font of the
   page (Q9, Q12 a).
 - `*_summary.png`: the summary of the experiment.
+- `names_of_300_characters/`: two pages of an experiment whose solvers have names of 300
+  characters, before (the legend as MATLAB sized it, the names of the log-ratio profile at
+  6 points) and after (names that do not fit at 6 points are shown by their ends).
 
 ## `python/`
 
