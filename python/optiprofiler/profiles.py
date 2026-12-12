@@ -1229,6 +1229,15 @@ def _benchmark(
             f'Option {ProblemOption.PLIB_OPTIONS} cannot be used with the `load` '
             'option because a saved experiment is not reloaded from its problem library.'
         )
+    if has_single_problem and not profile_options.get(ProfileOption.SILENT, False):
+        # The options that select problems from libraries have nothing to select from: say so
+        # instead of accepting them silently.
+        selection_only = {option.value for option in ProblemOption}
+        unused = [name for name in map(str, options_user) if name in selection_only]
+        if unused:
+            print_log_message('WARNING', 'The solvers are run on the problem given by the option `problem` only, '
+                              'so the following options, which select problems from libraries, are not applied: '
+                              + ', '.join(unused) + '.')
 
     # Load the existing results if needed.
     # If 'load' is specified, we skip the solving phase and restore the results from disk.
