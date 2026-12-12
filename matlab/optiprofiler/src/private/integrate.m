@@ -94,4 +94,11 @@ function rejectNegativeWeights(nodes, values)
         error("MATLAB:integrate:score_weight_funNegative", ...
             "The option `score_weight_fun` must return nonnegative values, but it returned %g at %g.", values(negative), nodes(negative));
     end
+    % NaN and infinity are not weights either: a profile integrated against them has no score.
+    % (An end of an interval that is itself infinite is not used and is not checked.)
+    invalid = find(~isfinite(values) & isfinite(nodes), 1);
+    if ~isempty(invalid)
+        error("MATLAB:integrate:score_weight_funNotFinite", ...
+            "The option `score_weight_fun` must return finite nonnegative values, but it returned %g at %g.", values(invalid), nodes(invalid));
+    end
 end

@@ -49,6 +49,19 @@ classdef TestWeightedScore < matlab.unittest.TestCase
                     'MATLAB:integrate:score_weight_funNegative');
             end
         end
+        function weightThatIsNotFiniteIsRejected(testCase)
+            % NaN and infinity are not weights: a profile integrated against them has no score.
+            curve = [0, 1, 3; 0.5, 1, 1];
+            weights = {@(t) NaN, @(t) 1 ./ t, @(t) t ./ (t - 1), @(t) Inf * ones(size(t))};
+            for i = 1:numel(weights)
+                testCase.verifyError(@() testCase.Integrate(curve, 'perf', struct('score_weight_fun', weights{i})), ...
+                    'MATLAB:integrate:score_weight_funNotFinite');
+            end
+            % The value at an end that is itself infinite is not used: here the weight is NaN there only.
+            weight = @(t) 1 ./ (1 + t) + 0 * (t - t);
+            testCase.verifyTrue(isnan(weight(Inf)));
+            testCase.verifyEqual(testCase.Integrate([0, 1, Inf, Inf; 0.5, 1, 1, 1], 'perf', struct('score_weight_fun', weight)), 0.5 * log(2), 'RelTol', 1e-10);
+        end
         function constantWeightKeepsTheArithmeticOfTheUnweightedIntegral(testCase)
             x = cumsum(0.1 + mod((1:50) * 0.37, 1));
             y = sort(mod((1:50) * 0.61, 1));
