@@ -440,19 +440,46 @@ _WEIGHT_MAX_PANELS = 4096
 _WEIGHT_RTOL = 1e-10
 
 
+def _weights_at(kernel, nodes):
+    """
+    The values of the weight function of the user at the nodes, as floats of the shape of the nodes.
+
+    The function has to accept an array and return real numbers, one for each point or one for all
+    of them. Anything else (a text, None, complex numbers, an array of another shape) failed in
+    NumPy with an error that named neither the option nor what the function returned.
+    """
+    returned = kernel(nodes)
+    try:
+        values = np.asarray(returned)
+        if values.dtype.kind not in 'biuf':
+            raise TypeError('not real numbers')
+        return np.broadcast_to(np.asarray(values, dtype=float), nodes.shape)
+    except (TypeError, ValueError):
+        text = repr(returned)
+        text = text if len(text) <= 60 else text[:57] + '...'
+        raise TypeError('Option score_weight_fun must accept an array and return real numbers, one for each point '
+                        f'(or one for all); for an array of the shape {nodes.shape} it returned {text}.') from None
+
+
 def _reject_negative_weights(nodes, values):
-    """Raise a ValueError if the weight function took a negative value."""
+    """Raise a ValueError if the weight function took a value that is negative or not finite."""
     negative = values < 0
     if np.any(negative):
         where = float(np.asarray(nodes, dtype=float)[negative].flat[0])
         raise ValueError(f'The option score_weight_fun must return nonnegative values, but it returned {float(values[negative].flat[0])!r} at {where!r}.')
+    # NaN and infinity are not weights either: a profile integrated against them has no score.
+    # (An end of an interval that is itself infinite is not used and is not checked.)
+    invalid = ~np.isfinite(values) & np.isfinite(np.asarray(nodes, dtype=float))
+    if np.any(invalid):
+        where = float(np.asarray(nodes, dtype=float)[invalid].flat[0])
+        raise ValueError(f'The option score_weight_fun must return finite nonnegative values, but it returned {float(values[invalid].flat[0])!r} at {where!r}.')
 
 
 def _simpson(kernel, left, width, panels):
     """Composite Simpson rule with `panels` panels on each interval [left, left + width]."""
     fractions = np.linspace(0.0, 1.0, 2 * panels + 1)
     nodes = left[:, np.newaxis] + width[:, np.newaxis] * fractions
-    values = np.broadcast_to(np.asarray(kernel(nodes.ravel()), dtype=float), (nodes.size,)).reshape(nodes.shape)
+    values = _weights_at(kernel, nodes.ravel()).reshape(nodes.shape)
     _reject_negative_weights(nodes, values)
     simpson = np.ones(2 * panels + 1)
     simpson[1:-1:2] = 4.0
@@ -477,7 +504,7 @@ def _weight_integrals(kernel, left, width):
     """
     left = np.asarray(left, dtype=float)
     width = np.asarray(width, dtype=float)
-    at_left = np.broadcast_to(np.asarray(kernel(left), dtype=float), left.shape)
+    at_left = _weights_at(kernel, left)
     _reject_negative_weights(left, at_left)
     proper = np.isfinite(left) & np.isfinite(width) & (width > 0)
     if not np.any(proper):

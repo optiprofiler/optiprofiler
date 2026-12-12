@@ -223,6 +223,100 @@ def test_the_memory_of_the_machine_is_known_here():
     assert memory is None or memory > 2 ** 20
 
 
+BAD_FUNCTIONS = [
+    ('score_weight_fun', lambda x: 'x', 'score_weight_fun must accept an array and return real numbers'),
+    ('score_weight_fun', lambda x: None, 'score_weight_fun must accept an array and return real numbers'),
+    ('score_weight_fun', lambda x: 1j * x, 'score_weight_fun must accept an array and return real numbers'),
+    ('score_weight_fun', lambda x: np.ones((2, 2)), r'for an array of the shape \(\d+,\) it returned array'),
+    ('score_fun', lambda p: 1.0, 'score_fun must return one score per solver'),
+    ('score_fun', lambda p: np.ones(5), 'score_fun must return one score per solver'),
+    ('score_fun', lambda p: 'x', 'score_fun must return real numeric scores'),
+    ('score_fun', lambda p: None, 'score_fun must return real numeric scores'),
+]
+
+
+@pytest.mark.parametrize('name, function, message', BAD_FUNCTIONS)
+def test_a_score_function_whose_result_cannot_be_used_is_named(tmp_path, name, function, message):
+    # The weight function failed in NumPy ("could not convert string to float", "operands could not
+    # be broadcast"), which named neither the option nor what it returned.
+    with pytest.raises((TypeError, ValueError), match=message):
+        run_library(tmp_path, **{name: function})
+    # The functions of the user are applied to the results of the solvers.
+    assert CALLS == ['stay', 'zero']
+    # The run of a single problem builds no profile, so the score functions are not looked at.
+    assert run(tmp_path, **{name: function})[0].shape == (2,)
+
+
+@pytest.mark.parametrize('name', ['merit_fun', 'score_weight_fun', 'score_fun'])
+def test_the_functions_of_the_user_are_first_called_after_the_solvers(tmp_path, name):
+    # An experiment whose merit or score function fails keeps the results of its solvers, to be
+    # loaded with a corrected function; so none of them is tried on a sample before the run.
+    seen = []
+
+    def merit(fun_value, maxcv_value, maxcv_init):
+        seen.append(list(CALLS))
+        return fun_value
+
+    def weight(x):
+        seen.append(list(CALLS))
+        return 1.0 + 0.0 * np.asarray(x)
+
+    def score(profile_scores):
+        seen.append(list(CALLS))
+        return np.mean(profile_scores[:, :, 0, 0], axis=1)
+
+    run_library(tmp_path, **{name: {'merit_fun': merit, 'score_weight_fun': weight, 'score_fun': score}[name]})
+    assert seen and all(calls == ['stay', 'zero'] for calls in seen)
+
+
+def fail(*args):
+    raise ArithmeticError('deliberate failure')
+
+
+@pytest.mark.parametrize('name', ['merit_fun', 'score_weight_fun', 'score_fun'])
+def test_a_function_of_the_user_that_raises_is_left_to_the_run(tmp_path, name):
+    # Such a function may work on the data of the run; if it does not, the run fails as before,
+    # after the solvers, so that their results are saved first where results are saved.
+    with pytest.raises(ArithmeticError, match='deliberate failure'):
+        run_library(tmp_path, **{name: fail})
+    assert CALLS == ['stay', 'zero']
+
+
+def test_functions_of_the_user_that_work_are_used_as_before(tmp_path):
+    plain = run_library(tmp_path)
+    assert CALLS == ['stay', 'zero']
+    custom = run_library(tmp_path, merit_fun=lambda f, v, v0: f + 100.0 * v, score_weight_fun=lambda x: 1.0 / (1.0 + x),
+                         score_fun=lambda p: np.mean(p[:, :, 0, 0], axis=1))
+    assert CALLS == ['stay', 'zero']
+    assert custom[0].shape == plain[0].shape == (2,)
+    # A constant weight and the default score function give the default scores, bit for bit.
+    constant = run_library(tmp_path, score_weight_fun=lambda x: 1.0 + 0.0 * x, score_fun=lambda p: np.mean(p[:, :, 0, 0], axis=1))
+    assert np.array_equal(constant[0], plain[0])
+    assert np.array_equal(constant[1], plain[1])
+
+
+def test_a_weight_function_may_return_one_value_for_all_points():
+    from optiprofiler.scoring import _weights_at
+    nodes = np.array([0.0, 0.5, 2.0])
+    for function in (lambda x: 2, lambda x: 2.0, lambda x: np.float32(2), lambda x: [2.0], lambda x: True + 1,
+                     lambda x: np.full(3, 2.0), lambda x: [2, 2, 2]):
+        values = _weights_at(function, nodes)
+        assert values.dtype == float and values.tolist() == [2.0, 2.0, 2.0]
+    assert _weights_at(lambda x: True, nodes).tolist() == [1.0, 1.0, 1.0]
+    with pytest.raises(TypeError, match=r"for an array of the shape \(3,\) it returned \[1.0, 2.0\]"):
+        _weights_at(lambda x: [1.0, 2.0], nodes)
+
+
+def test_a_weight_that_is_not_finite_is_refused_at_the_points_that_are_used():
+    _reject_negative_weights(np.array([0.0, 1.0]), np.array([1.0, 0.0]))
+    with pytest.raises(ValueError, match='finite nonnegative values, but it returned nan at 1.0'):
+        _reject_negative_weights(np.array([0.0, 1.0]), np.array([1.0, np.nan]))
+    with pytest.raises(ValueError, match='finite nonnegative values, but it returned inf at 0.0'):
+        _reject_negative_weights(np.array([0.0, 1.0]), np.array([np.inf, 1.0]))
+    # The value at an end that is itself infinite is not used.
+    _reject_negative_weights(np.array([0.0, np.inf]), np.array([1.0, np.nan]))
+
+
 def test_plot_options_are_checked_for_what_fails_when_a_figure_is_drawn(monkeypatch):
     # Matplotlib 3.8 and later quote the name of the parameter; earlier versions do not.
     with pytest.raises(ValueError, match=r"Invalid native property in plot_options: '?no\.such\.key'? is not a valid"):
