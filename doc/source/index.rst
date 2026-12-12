@@ -54,8 +54,10 @@ OptiProfiler
             return minimize(
                 fun, x0, method="Powell").x
 
-        scores = benchmark([bfgs, powell])
-        print(scores)</code></pre>
+        if __name__ == "__main__":
+            scores, _, _ = benchmark(
+                [bfgs, powell])
+            print(scores)</code></pre>
             </div>
         </div>
         <div class="hero-metrics" aria-label="OptiProfiler capabilities">
@@ -136,7 +138,7 @@ OptiProfiler
             </div>
             <div class="feature-content">
                 <div class="feature-title"><span class="feature-keyword">Simple</span> usage for beginners</div>
-                <div class="feature-desc">Easy <a href="user/installation.html">installation</a> and <a href="user/usage.html">quick start</a> with a few lines of code</div>
+                <div class="feature-desc">Easy <a href="user/installation.html">installation</a> and a quick start in <a href="user/usage_python.html">Python</a> or <a href="user/usage.html">MATLAB</a> with a few lines of code</div>
             </div>
         </div>
 

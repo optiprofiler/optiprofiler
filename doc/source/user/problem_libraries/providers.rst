@@ -77,8 +77,8 @@ collections.
   <https://github.com/optiprofiler/pycutest>`_; `upstream PyCUTEst
   <https://github.com/jfowkes/pycutest>`_; `CUTEst
   <https://github.com/ralna/CUTEst>`_; `SIFDecode
-  <https://github.com/ralna/SIFDecode>`_; `MASTSIF problem definitions on
-  Bitbucket <https://bitbucket.org/optrove/sif>`_.
+  <https://github.com/ralna/SIFDecode>`_; `MASTSIF problem definitions
+  <https://github.com/ralna/sif>`_.
 * **SOLAR:** `OptiProfiler adapter and pinned slim runtime snapshot
   <https://github.com/optiprofiler/solar_python>`_; `original SOLAR repository
   <https://github.com/bbopt/solar>`_.

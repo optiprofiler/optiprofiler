@@ -105,7 +105,13 @@ def schema_identifier(name, version=None):
 
 
 def schema_resource(name, version=None):
-    """The packaged resource file name of a schema (see ``_resolve_schema`` for accepted names)."""
+    """The packaged resource file name of a schema, e.g. ``'eval_report-v2.schema.json'``.
+
+    ``name`` is a schema name (``'eval_report'``, ``'plot_data'``; the current
+    version unless ``version`` is given), a versioned name (``'eval_report-v2'``),
+    a document identifier (``'optiprofiler.eval_report/1'``) or a resource file
+    name. Anything else, including an unknown version, raises ``ValueError``.
+    """
     return _SCHEMA_RESOURCES[_resolve_schema(name, version)]
 
 
@@ -601,9 +607,11 @@ class EvalReport:
                               'histories': [], 'plots': [], 'target_work': [], 'diagnostics': []}
         # Preflight both names before reserving either. O_EXCL also closes the
         # race with another invocation; rollback only a still-owned empty file.
-        for target in (self.path, self.plot_path):
+        for target, what in ((self.path, 'report'), (self.plot_path, 'plot-data companion of the report')):
             if target.exists() or target.is_symlink():
-                raise FileExistsError(str(target))
+                # The bare path said neither which option was concerned nor what to do.
+                raise FileExistsError(f"Option report_path: the {what} '{target}' already exists. A report is never "
+                                      'overwritten: choose another path, or remove the file.')
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
         reserved = []
         try:
@@ -1126,6 +1134,9 @@ class EvalReport:
                                                  {'feature_stamp': result.get('feature_stamp')}),
                             'feature_pipeline': projected,
                             'solver_names': _safe(result.get('solver_names')),
+                            # Present after a load that renamed the solvers.
+                            **({'source_solver_names': _safe(result.get('source_solver_names'))}
+                               if result.get('source_solver_names') else {}),
                             'library_options': _safe(result.get('plib_options')),
                             'scope': 'retained_result_after_load_filtering_not_complete_original_configuration'}
                 if metadata not in retained:
@@ -1269,6 +1280,12 @@ class EvalReport:
                     count += 1
                     if count >= _MAX_ARTIFACTS:
                         return
+
+    def forget_output_directory(self):
+        """The experiment keeps no folder (nothing was selected): there are no artifacts to describe."""
+        self._output_dir = None
+        self.document['artifact_root'] = None
+        self.document.pop('artifact_root_reason', None)
 
     def _harvest(self):
         if self._output_dir is None:

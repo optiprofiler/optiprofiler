@@ -3,6 +3,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures import process as futures_process
 import multiprocessing as mp
 from multiprocessing.reduction import ForkingPickler
+import os
 from pathlib import Path
 import pickle
 import sys
@@ -20,11 +21,25 @@ def worker_context():
     return mp.get_context('spawn')
 
 
+class UnguardedScriptError(RuntimeError):
+    """The script that calls benchmark is not protected by ``if __name__ == '__main__':``."""
+
+
+# Exit status of a worker of this package that finds benchmark called again while it imports
+# the main script, and the environment variable by which such a worker knows its parent.
+UNGUARDED_SCRIPT_EXIT = 77
+_WORKER_PARENT = 'OPTIPROFILER_WORKER_PARENT'
+
+
 def reject_worker_bootstrap_call():
     """Refuse a benchmark started while a spawned worker imports ``__main__``."""
     # CPython sets this flag while a spawn child prepares and imports the main
     # module; it drives the interpreter's own refusal to start a process then.
     if getattr(mp.current_process(), '_inheriting', False):
+        if os.environ.get(_WORKER_PARENT) == str(os.getppid()):
+            # A worker of this package. Its parent reports the mistake, once and without the
+            # traceback of every worker (see run_tasks): leave with the status that it knows.
+            sys.exit(UNGUARDED_SCRIPT_EXIT)
         raise RuntimeError(
             'benchmark was called while a worker process was importing the main script. Parallel '
             'workers (n_jobs > 1) are started with the spawn method and import the script again, so '
@@ -119,16 +134,27 @@ def run_tasks(function, args, n_jobs, initializer, initargs):
     futures = {}
     owned = set()
     results = [None] * len(args)
+    # The workers are started by the first submission. They know by this variable that they
+    # are workers of this call (see reject_worker_bootstrap_call).
+    previous_parent = os.environ.get(_WORKER_PARENT)
+    os.environ[_WORKER_PARENT] = str(os.getpid())
     try:
-        for index, arg in enumerate(args):
-            future = executor.submit(function, *arg)
-            futures[future] = index
-            # Python 3.8 has no public executor termination API. Retain only
-            # this executor's process handles, even if its manager later exits.
-            owned.update((executor._processes or {}).values())
+        try:
+            for index, arg in enumerate(args):
+                future = executor.submit(function, *arg)
+                futures[future] = index
+                # Python 3.8 has no public executor termination API. Retain only
+                # this executor's process handles, even if its manager later exits.
+                owned.update((executor._processes or {}).values())
+        finally:
+            if previous_parent is None:
+                os.environ.pop(_WORKER_PARENT, None)
+            else:
+                os.environ[_WORKER_PARENT] = previous_parent
         for future in as_completed(futures):
             results[futures[future]] = future.result()
     except BaseException:
+        unguarded = False
         try:
             owned.update((executor._processes or {}).values())
             # Terminating the workers breaks the pool, and the manager then fails
@@ -144,8 +170,23 @@ def run_tasks(function, args, n_jobs, initializer, initargs):
             for process in owned:
                 if process.is_alive():
                     process.kill()
+            # The manager thread of the executor reaps the workers too: for a moment the status
+            # of a worker that has ended can be unknown here (None) although it is being recorded.
+            deadline = time.monotonic() + 2
+            while any(process.exitcode is None for process in owned) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            unguarded = any(process.exitcode == UNGUARDED_SCRIPT_EXIT for process in owned)
         finally:
             shutdown_after_failure(executor)
+        if unguarded:
+            # The workers stopped while they were importing the main script, because it calls
+            # benchmark again. One error in the parent says so; the broken pool is its effect.
+            raise UnguardedScriptError(
+                'The script that calls benchmark runs the call again when it is imported. The problems are '
+                'solved by worker processes (n_jobs > 1), which are started with the spawn method and import '
+                'the script; without a guard every worker would run the whole benchmark again, so the workers '
+                "stopped and nothing was solved. Protect the call with `if __name__ == '__main__':` (or use "
+                'n_jobs=1).') from None
         raise
     executor.shutdown(wait=True)
     return results

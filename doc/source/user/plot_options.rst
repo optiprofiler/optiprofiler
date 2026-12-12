@@ -7,18 +7,28 @@ Its default is empty, so existing figures retain their default style.
 Use the same option when loading saved experiments to redraw them without
 running solvers or modifying the source archive.
 
-Python uses native Matplotlib property names:
+Python uses native Matplotlib property names (``solvers`` is your list of
+solvers, as in the examples of the :ref:`Python user guide <use_python>`):
 
 .. code-block:: python
 
-    benchmark(solvers, plibs=['s2mpj'], plot_options={
-        'xlabel': {'fontsize': 18},
-        'ylabel': {'fontsize': 18},
-        'axes': {'facecolor': 'white'},
-        'legend': {'fontsize': 12, 'loc': 'lower right'},
-        'tick_params': {'labelsize': 14},
-        'rc': {'text.usetex': False},
-    })
+    from optiprofiler import benchmark
+
+    if __name__ == '__main__':
+        benchmark(solvers, plibs=['s2mpj'], plot_options={
+            'xlabel': {'fontsize': 18},
+            'ylabel': {'fontsize': 18},
+            'axes': {'facecolor': 'white'},
+            'legend': {'fontsize': 12, 'loc': 'lower right'},
+            'tick_params': {'labelsize': 14},
+            'rc': {'text.usetex': False},
+        })
+
+In Python, the text of the figures is typeset by LaTeX whenever a ``latex``
+executable is found on the ``PATH``; otherwise a run says "Rendering plot text
+without LaTeX" and uses Matplotlib's own text. ``'rc': {'text.usetex': False}``,
+as above, turns LaTeX off, for example when a solver name or a label cannot be
+typeset by LaTeX.
 
 The groups ``figure``, ``axes``, ``xaxis``, ``yaxis``, ``xlabel``, ``ylabel``,
 ``title``, ``text``, and ``line`` use the corresponding object's setters.
@@ -28,7 +38,11 @@ constructor properties; ``tick_params`` uses ``Axes.tick_params`` arguments.
 ``rc`` overrides the package's rendering context locally; it does not change
 global defaults. Figure canvas/number, rendering backend/interactive mode,
 and legend handles/labels remain managed by OptiProfiler. Use ``solver_names``
-to name solver curves. Parallel history rendering requires serializable values.
+to name solver curves. A long name is written smaller so that a legend or the
+name of a log-ratio profile stays inside its panel; MATLAB stops at 6 points and
+shows a name that still does not fit as its beginning and its end around three
+dots. The files of the experiment keep the whole names. Parallel history
+rendering requires serializable values.
 Specific label/title groups and explicit legend font/color settings take
 precedence over the general ``text`` group.
 

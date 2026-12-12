@@ -24,27 +24,49 @@ _PROBLEM_OPTION_KEYS = frozenset(member.value for member in ProblemOption)
 def load_benchmark_options(source, feature_name=None):
     """Read trusted native settings into keywords for a fresh benchmark.
 
-    ``source`` is an options pickle path or an already-loaded mapping. Supports
-    ``options_user-v2``, ``options_refined-v2``, the unversioned structured
-    bridge and flat 1.x settings. Flat records without feature identity require
-    ``feature_name``; stage options use the shorthand's broadcast rules.
-    Prefer refined settings to retain resolved defaults and run counts.
+    Parameters
+    ----------
+    source : str, os.PathLike or Mapping
+        The path of an ``options_user.pkl`` or ``options_refined.pkl`` file
+        (in the ``test_log`` folder of an experiment), or such a settings
+        mapping already loaded. Supports ``options_user-v2``,
+        ``options_refined-v2``, the unversioned structured bridge and flat 1.x
+        settings. Prefer refined settings to retain resolved defaults and run
+        counts.
+    feature_name : str, optional
+        The feature of a flat record that does not identify its feature
+        (required for such a record); stage options use the shorthand's
+        broadcast rules.
 
-    Returns ``feature``, problem-selection keywords (or the original
-    ``problem``), and ``n_runs`` only when recorded. Supply solvers and profile
-    options, including seed/merit/silent, explicitly. Native callbacks are kept
-    as saved objects, never reconstructed from JSON descriptions.
+    Returns
+    -------
+    dict
+        Keyword arguments for :func:`~optiprofiler.benchmark`: ``feature``,
+        the problem-selection keywords (or the original ``problem``), and
+        ``n_runs`` only when recorded. Supply the solvers and the profile
+        options, including seed/merit/silent, explicitly:
+        ``benchmark(solvers, **load_benchmark_options(path))``. Native
+        callbacks are kept as saved objects, never reconstructed from JSON
+        descriptions.
 
-    A direct-Problem refined record needs the original ``problem`` supplied in
-    the mapping; otherwise LegacyConfigurationError is raised rather than
-    selecting a library. Records predating ``problem_route`` warn when their
-    problem source cannot be established. A load-written record replays only
-    through its recovered ``archived_experiment`` recipe, not its load label.
+    Raises
+    ------
+    LegacyConfigurationError
+        If the configuration cannot be read or replayed: an unreadable file, a
+        direct-Problem refined record without the original ``problem``
+        supplied in the mapping (instead of selecting a library), or a
+        load-written record without a recovered ``archived_experiment``
+        recipe.
+    OSError
+        If the file cannot be opened.
+    TypeError
+        If ``source`` is neither a mapping nor a text path.
 
-    Pickle files must be trusted: decoding can execute user code. Unreadable
-    configurations raise LegacyConfigurationError; filesystem errors remain
-    OSError; a source that is neither a mapping nor a text path raises
-    TypeError. Replay runs a new experiment, not a live-state resume or replot.
+    Notes
+    -----
+    Records predating ``problem_route`` warn when their problem source cannot
+    be established. Replay runs a new experiment, not a live-state resume or
+    replot. Pickle files must be trusted: decoding can execute user code.
     """
     path = os.fspath(source) if isinstance(source, os.PathLike) else source
     if not isinstance(source, Mapping) and not isinstance(path, str):

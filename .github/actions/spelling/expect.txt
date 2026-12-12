@@ -14,11 +14,13 @@ AFeatured
 AFile
 AFinite
 AFlagged
+agg
 ALibrary
 ALinear
 ALink
 ALinked
 allclose
+ALoad
 AName
 ANonzero
 APFS
@@ -36,6 +38,7 @@ argmin
 argsort
 arity
 ARuntime
+ASGLU
 ASimilar
 ASmall
 astype
@@ -65,8 +68,10 @@ bitshift
 bitxor
 biuf
 blkdiag
+boxstyle
 bsxfun
 BUILDDIR
+byref
 cacheinfo
 callability
 CANAR
@@ -85,6 +90,7 @@ coordinatewise
 copybutton
 CREDENTIALFREENAME
 CREDENTIALFREEURLS
+cumsum
 currentmodule
 cxxabi
 damagedtoy
@@ -100,6 +106,7 @@ drawnow
 dtype
 dvipng
 EDB
+edgecolor
 EILSEQ
 EINVAL
 Emax
@@ -165,6 +172,8 @@ getfilesystemencoding
 getnewargs
 getoption
 getpid
+getpixelposition
+getppid
 gitconfig
 gitless
 GLIBCXX
@@ -244,6 +253,8 @@ mathtext
 mattest
 maxcv
 maxdepth
+maxlhs
+memsize
 meritbounded
 meritreload
 meritsecond
@@ -400,6 +411,7 @@ supylabel
 surrogateescape
 surrogatepass
 swapaxes
+sysconf
 syu
 taskkill
 tdetached
@@ -415,6 +427,7 @@ uifigure
 uifigureappjs
 uistack
 uitools
+ulonglong
 ulp
 uninstallable
 unloadable
@@ -443,6 +456,7 @@ wakeups
 WEBFIGUREVIEWRECOVERY
 webwindow
 webwindowmanager
+windll
 wlock
 workspaces
 worktree
@@ -462,3 +476,4 @@ yml
 Ypw
 Yrc
 ZGVb
+zorder

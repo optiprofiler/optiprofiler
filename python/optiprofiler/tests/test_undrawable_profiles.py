@@ -88,8 +88,8 @@ def test_a_summary_pdf_exists_and_is_listed_only_with_a_profile_in_it(options, t
     options.update(score_only=False, draw_hist_plots='none', savepath=str(tmp_path / 'out'))
     benchmark(list(solvers), **options)
     stamp = next((tmp_path / 'out').rglob('test_log')).parent
-    # README.txt wraps a long name over the first 33 columns of its following lines.
-    readme = ''.join(line[:33].strip() for line in (stamp / 'README.txt').read_text(encoding='utf-8').splitlines())
+    # A name stands whole in README.txt, also when it is longer than its column.
+    readme = (stamp / 'README.txt').read_text(encoding='utf-8')
     report = json.loads(open(options['report_path'], encoding='utf-8').read())
     artifacts = {artifact['path'].split('/')[-1] for artifact in report['artifacts']}
     for name in ('perf_hist.pdf', 'data_hist.pdf', 'log-ratio_hist.pdf',
@@ -116,7 +116,7 @@ def test_a_summary_pdf_that_cannot_be_deleted_is_left_in_place(options, tmp_path
     report = json.loads(open(options['report_path'], encoding='utf-8').read())
     assert report['status'] == 'completed'
     stamp = next((tmp_path / 'out').rglob('test_log')).parent
-    readme = ''.join(line[:33].strip() for line in (stamp / 'README.txt').read_text(encoding='utf-8').splitlines())
+    readme = (stamp / 'README.txt').read_text(encoding='utf-8')
     for name in refused:
         assert name not in readme
         # Matplotlib 3.10+ creates no file for a writer without pages.

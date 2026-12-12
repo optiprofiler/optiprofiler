@@ -13,6 +13,7 @@ from collections.abc import Sequence as SequenceABC
 import hashlib
 import importlib.util
 import json
+import os
 import sys
 from threading import RLock
 from importlib import metadata
@@ -311,6 +312,9 @@ def list_problem_libraries(custom_problem_libs_path=None):
     still be unusable when selected if an optional runtime is missing. Provider
     conflicts are checked by ``benchmark`` when a name is resolved.
     """
+    if custom_problem_libs_path is not None and not isinstance(custom_problem_libs_path, (str, os.PathLike)):
+        raise TypeError('custom_problem_libs_path must be a string or a path, not '
+                        f'{type(custom_problem_libs_path).__name__}.')
     names = {
         name for name in _builtin_problem_library_names()
         if _is_valid_problem_library_name(name)

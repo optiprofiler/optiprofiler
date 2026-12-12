@@ -62,6 +62,14 @@ def cobyqa(fun, x0, lb, ub, a_ub, b_ub, a_eq, b_eq, c_ub, c_eq):
     return res.x
 
 
+def cobyqa_unconstrained(fun, x0):
+    """
+    Solve an unconstrained optimization problem using COBYQA.
+    """
+    res = cobyqa_minimize(fun, x0)
+    return res.x
+
+
 def _build_bounds(lb, ub):
     """
     Build the bound constraints.
@@ -101,8 +109,9 @@ def _build_nonlinear_constraints(c_ub, c_eq, x0):
 
 
 if __name__ == '__main__':
+    # ROSENBR is unconstrained, so each solver is called as solver(fun, x0).
     benchmark(
-        [cobyqa, newuoa],
+        [cobyqa_unconstrained, newuoa],
         solver_names=['COBYQA', 'NEWUOA'],
         problem_names=['ROSENBR'],
         feature_name='permuted',

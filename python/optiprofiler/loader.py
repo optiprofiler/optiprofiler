@@ -13,7 +13,7 @@ import stat
 import uuid
 from typing import Dict, List, Any, Tuple, Optional, Union, Callable
 from pathlib import Path
-from optiprofiler.utils import ProfileOption, ProblemOption, print_log_message
+from optiprofiler.utils import ProfileOption, ProblemOption, log_path, print_log_message
 
 
 def _parse_experiment_time_stamp(value):
@@ -88,6 +88,9 @@ def truncate_solvers(results_plib: Dict[str, Any], solvers_to_load: List[int]) -
     
     # Truncate solver-related fields
     results_plib['solver_names'] = [results_plib['solver_names'][i] for i in solvers_to_load]
+    # The names under which the solvers were run, kept by a load that renamed them.
+    if 'source_solver_names' in results_plib:
+        results_plib['source_solver_names'] = [results_plib['source_solver_names'][i] for i in solvers_to_load]
     results_plib['fun_histories'] = results_plib['fun_histories'][:, solvers_to_load, :, :]
     results_plib['maxcv_histories'] = results_plib['maxcv_histories'][:, solvers_to_load, :, :]
     results_plib['fun_outs'] = results_plib['fun_outs'][:, solvers_to_load, :]
@@ -107,6 +110,8 @@ def truncate_solvers(results_plib: Dict[str, Any], solvers_to_load: List[int]) -
         results_plib['solver_abnormal_terminations'] = results_plib['solver_abnormal_terminations'][:, solvers_to_load, :]
     if 'solver_output_fallbacks' in results_plib:
         results_plib['solver_output_fallbacks'] = results_plib['solver_output_fallbacks'][:, solvers_to_load, :]
+    if 'solver_evaluation_limit_stops' in results_plib:
+        results_plib['solver_evaluation_limit_stops'] = results_plib['solver_evaluation_limit_stops'][:, solvers_to_load, :]
     if 'reference_history_failures' in results_plib:
         # One JSON list per problem; solver indices are one-based. A damaged
         # entry becomes None (unknown, reported as such) instead of aborting
@@ -225,14 +230,19 @@ def truncate_problems(results_plib: Dict[str, Any], problem_options: Dict[str, A
             if mcon > problem_options[ProblemOption.MAXCON.value]:
                 p_to_load[i] = False
     
-    # Filter problems based on problem names
+    # Filter problems based on problem names. As for the options above, the record
+    # (and with it the report of the new experiment) describes the selection of the load.
     if ProblemOption.PROBLEM_NAMES.value in problem_options:
+        results_plib['problem_names_options'] = list(problem_options[ProblemOption.PROBLEM_NAMES.value])
         for i, name in enumerate(results_plib['problem_names']):
             if name not in problem_options[ProblemOption.PROBLEM_NAMES.value]:
                 p_to_load[i] = False
     
     # Filter problems based on exclude list
     if ProblemOption.EXCLUDELIST.value in problem_options:
+        excluded = list(results_plib.get('excludelist', []))
+        results_plib['excludelist'] = excluded + [
+            name for name in problem_options[ProblemOption.EXCLUDELIST.value] if name not in excluded]
         for i, name in enumerate(results_plib['problem_names']):
             if name in problem_options[ProblemOption.EXCLUDELIST.value]:
                 p_to_load[i] = False
@@ -284,6 +294,8 @@ def truncate_problems(results_plib: Dict[str, Any], problem_options: Dict[str, A
         results_plib['solver_abnormal_terminations'] = results_plib['solver_abnormal_terminations'][p_to_load, :, :]
     if 'solver_output_fallbacks' in results_plib:
         results_plib['solver_output_fallbacks'] = results_plib['solver_output_fallbacks'][p_to_load, :, :]
+    if 'solver_evaluation_limit_stops' in results_plib:
+        results_plib['solver_evaluation_limit_stops'] = results_plib['solver_evaluation_limit_stops'][p_to_load, :, :]
     
     return results_plib
 
@@ -345,6 +357,39 @@ def recompute_merits(results_plib: Dict[str, Any], merit_fun: Callable) -> Dict[
         raise ValueError(f"The merit function provided in the options is not valid: {str(e)}")
     
     return results_plib
+
+
+def _rename_loaded_solvers(results_plibs, solver_names):
+    """Give the loaded records the solver names of the load.
+
+    When the names differ from those of the loaded experiment, the record keeps the
+    latter as ``source_solver_names``: the names under which the solvers were run,
+    through any number of renaming loads.
+    """
+    solver_names = [str(name) for name in solver_names]
+    for results_plib in results_plibs:
+        for record in (results_plib, results_plib.get('results_plib_plain')):
+            if not isinstance(record, dict) or 'solver_names' not in record:
+                continue
+            saved_names = [str(name) for name in record['solver_names']]
+            if saved_names != solver_names and len(saved_names) == len(solver_names):
+                record.setdefault('source_solver_names', saved_names)
+                record['solver_names'] = list(solver_names)
+
+
+def _inferred_max_eval_factor(results_plib: Dict[str, Any]) -> float:
+    """
+    The max_eval_factor of an archive that does not record it.
+
+    The histories of a library are padded to ceil(max_eval_factor * n) for its
+    largest problem, so their length divided by that dimension is the factor:
+    exactly if the factor is an integer, and too large by less than 1 / n otherwise.
+    """
+    length = np.shape(results_plib['fun_histories'])[-1]
+    dims = np.asarray(results_plib['problem_dims'], dtype=float).ravel()
+    if dims.size == 0 or not np.max(dims) > 0:
+        return float(length)
+    return float(length) / float(np.max(dims))
 
 
 def load_results_from_h5(file_path: str) -> List[Dict[str, Any]]:
@@ -574,6 +619,16 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
     
     if not results_plibs:
         raise ValueError(f"Failed to load any problem libraries from the 'data_for_loading.h5' file in the directory '{path_data}'.")
+
+    # The history plot of a problem is drawn from its padded length,
+    # ceil(max_eval_factor * dimension), with the factor of the saved run. An archive
+    # written before the factor was recorded gives it through the length of its
+    # histories; take it before any problem is filtered out.
+    for results_plib in results_plibs:
+        if 'max_eval_factor' not in results_plib:
+            results_plib['max_eval_factor'] = _inferred_max_eval_factor(results_plib)
+        else:
+            results_plib['max_eval_factor'] = float(results_plib['max_eval_factor'])
     
     # Process the 'solvers_to_load' field
     n_solvers_loaded = results_plibs[0]['fun_histories'].shape[1]
@@ -625,6 +680,11 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
     # A library left without any selected problem is not part of the loaded
     # selection; if none is left, the empty selection is handled below.
     results_plibs = [results_plib for results_plib in results_plibs if len(results_plib['problem_names']) > 0]
+
+    # The new experiment uses the solver names of this call everywhere: in its folder
+    # name and figures as before, and also in its report and in the archive it saves,
+    # so that a later load of it shows the same names.
+    _rename_loaded_solvers(results_plibs, profile_options[ProfileOption.SOLVER_NAMES.value])
     
     # Resolve the effective load-time merit once for every cached quantity:
     # histories, outputs, initial values and the optional plain baseline.
@@ -689,9 +749,11 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
 
     # Check whether there is any problem to load
     if problem_nums == 0:
+        # A warning, also when `silent` is true: the caller gets no scores and no new experiment.
         if not silent:
             print()
-            print_log_message('INFO', 'No problem is selected to load by the given options. Please check your options and try again.')
+        print_log_message('WARNING', 'No problem is selected to load by the given options, so no profile is drawn and '
+                          'no experiment is written. Please check your options and try again.')
         return [], profile_options
     
     # Backfill the unspecified problem-selection options from the saved
@@ -704,7 +766,7 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
         print()
         print_log_message('INFO', 'Information about the loaded experiment:')
         print_log_message('INFO', f'- Time stamp: {time_stamp}')
-        print_log_message('INFO', f'- Path: {path_experiment}')
+        print_log_message('INFO', f'- Path: {log_path(path_experiment)}')
         print_log_message('INFO', f'- Solvers: {", ".join(results_plibs[0]["solver_names"])}')
         if 'feature_stamp' in results_plibs[0]:
             print_log_message('INFO', f'- Feature stamp: {results_plibs[0]["feature_stamp"]}')

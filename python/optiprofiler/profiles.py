@@ -22,18 +22,18 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.backends import backend_pdf
 
-from ._parallel import reject_worker_bootstrap_call, run_tasks, worker_main_available, WorkerArgumentPickler
+from ._parallel import reject_worker_bootstrap_call, run_tasks, worker_main_available, UnguardedScriptError, WorkerArgumentPickler
 from .metadata import credential_free_name
 from .opclasses import Feature, Problem, FeaturedProblem, _check_problem_constraints
 from .plib_config import _resolve_plib_options
 from .problem_libraries import _copy_problem_library_options, _normalize_selected_problem_names, load_problem_library, resolve_problem_library
 from .problem_libraries import _initialize_problem_library_worker, _problem_library_worker_package
-from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix
+from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, log_path, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
 from .profile_utils import (check_validity_problem_options, check_validity_profile_options,
                             check_post_load_profile_options, get_default_problem_options,
                             get_default_profile_options, create_stamp, merge_pdfs_with_pypdf,
-                            write_report, init_readme, add_to_readme, _get_default_feature_stamp)
+                            write_report, init_readme, add_to_readme, add_note_to_readme, _get_default_feature_stamp)
 from .scoring import (compute_merit_values, process_results, compute_scores,
                       compute_convergence_work, _mask_invalid_merits, apply_reference_targets,
                       reference_target)
@@ -41,7 +41,8 @@ from .experiment import ABSENT, PLAIN_REFERENCE, PRIMARY, resolve_plan
 from .feature_definitions import reject_flat_stage_options
 from .provenance import archived_feature_name, archived_feature_names, effective_specification, feature_pipeline_text
 from .benchmark_options import REFINED_SCHEMA
-from .plotting import draw_hist, set_profile_context, format_float_scientific_latex, draw_profiles, summary_legend_extra_width, format_profile_text
+from .plotting import (check_texts_can_be_drawn, draw_hist, set_profile_context, format_float_scientific_latex, draw_profiles,
+                       summary_legend_extra_width, format_profile_text)
 from .plot_options import apply_plot_options
 
 
@@ -63,6 +64,8 @@ def _shorten_log_message(message: object, max_length: int = 180) -> str:
 
 
 _SOLVER_LOG_NAMES_KEY = '_solver_log_names'
+# Number of problems selected from the library that is being solved (set for the workers).
+_N_SELECTED_PROBLEMS_KEY = '_n_selected_problems'
 
 
 def _report_export(report, export, *args, **kwargs):
@@ -84,7 +87,13 @@ def _report_export(report, export, *args, **kwargs):
 def _reserve_experiment_directory(path_out, solver_names, problem_options,
                                   feature_stamp, time_stamp):
     """Exclusively create a run directory, without consuming any random state."""
-    path_out.mkdir(parents=True, exist_ok=True)
+    try:
+        path_out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        # The options are checked without creating anything; a folder that cannot be written
+        # shows itself here, before any solver runs.
+        raise ValueError(f'The folder of the results cannot be created (options {ProfileOption.SAVEPATH.value} and '
+                         f'{ProfileOption.BENCHMARK_ID.value}): {exc}') from exc
     collision = 0
     while True:
         run_id = time_stamp if collision == 0 else f'{time_stamp}_{collision:03d}'
@@ -118,9 +127,10 @@ def _append_quantized_truth_note(feature, is_load, path_report, path_readme):
             lines.append(f"Quantized truth{label}: {'featured' if truth else 'original'}, "
                          f"ground_truth={str(truth).lower()}; the returned point is unchanged.")
         note = '\n'.join(lines)
-    for path in (path_report, path_readme):
-        with open(path, 'a', encoding='utf-8') as stream:
-            stream.write('\n' + note + '\n')
+    with open(path_report, 'a', encoding='utf-8') as stream:
+        stream.write('\n' + note + '\n')
+    # In the README the note goes below the table of files, never into it.
+    add_note_to_readme(path_readme, note)
 
 
 _ABORT_LISTENER_TIMEOUT = 5.0
@@ -281,8 +291,9 @@ def _benchmark(
     Parameters
     ----------
     solvers : list of callable, optional if ``load`` is provided
-        Solvers to benchmark. Each solver must be a callable accepting
-        corresponding arguments depending on the test suite you choose:
+        Solvers to benchmark, at least two. Each solver must be a callable
+        accepting corresponding arguments depending on the test suite you
+        choose:
 
         - for an unconstrained problem,
           ``solver(fun, x0) -> numpy.ndarray, shape (n,)``,
@@ -312,11 +323,40 @@ def _benchmark(
     Feature options:
 
     feature_name : str, optional
-        Name of the feature to apply to problems. The available features are
-        'plain', 'perturbed_x0', 'noisy', 'truncated', 'permuted',
-        'linearly_transformed', 'random_nan', 'unrelaxable_constraints',
-        'nonquantifiable_constraints', 'quantized', and 'custom'. Default is
-        'plain'. Several features can be composed by joining their names
+        Name of the feature to apply to problems. Default is 'plain'. The
+        available features are:
+
+        - 'plain': the problems as they are.
+        - 'perturbed_x0': perturb the initial point (``perturbation_level``,
+          ``distribution``).
+        - 'noisy': add noise to the objective and nonlinear-constraint values
+          that the solvers receive (``noise_level``, ``noise_type``,
+          ``distribution``, ``noise_mode``, ``noise_map``).
+        - 'truncated': truncate these values to ``significant_digits``
+          significant digits (``perturbed_trailing_digits``).
+        - 'permuted': permute the variables randomly.
+        - 'linearly_transformed': apply an invertible linear change of the
+          variables (``rotated``, ``condition_factor``).
+        - 'random_nan': replace these values by NaN with probability
+          ``nan_rate``.
+        - 'unrelaxable_constraints': make the objective infinite where the
+          selected constraints are violated (``unrelaxable_bounds``,
+          ``unrelaxable_linear_constraints``,
+          ``unrelaxable_nonlinear_constraints``).
+        - 'nonquantifiable_constraints': give the nonlinear constraints only
+          the values 0 (satisfied) and 1 (violated).
+        - 'quantized': evaluate the problem at the point snapped to a mesh
+          (``mesh_size``, ``mesh_type``, ``ground_truth``).
+        - 'custom': modify the problem with the callables ``mod_x0``,
+          ``mod_affine``, ``mod_bounds``, ``mod_linear_ub``,
+          ``mod_linear_eq``, ``mod_fun``, ``mod_cub`` and ``mod_ceq``.
+
+        The value changes of 'noisy', 'truncated', 'random_nan' and
+        'nonquantifiable_constraints' affect only what the solvers see: the
+        profiles use the values without them (the user guide describes the
+        other features).
+
+        Several features can be composed by joining their names
         with '+', for example 'noisy+truncated': the first name is applied
         to the original problem first, so each objective value is made noisy
         and the noisy value is then truncated. Supplied feature options are
@@ -347,29 +387,31 @@ def _benchmark(
         'custom' counts as stochastic). A composition defaults to the largest
         default of its effective stages. A present ``None`` is invalid.
     distribution : str or callable, optional
-        The distribution of perturbation in 'perturbed_x0'
-        feature or random noise in 'noisy' feature. It should be either a
-        str (or char), or a callable
-        ``(random_stream, dimension) -> random vector``,
-        accepting a random_stream and the dimension of a problem and
-        returning a random vector with the given dimension. In 'perturbed_x0'
-        case, the str should be either 'spherical' or 'gaussian' (default is
-        'spherical'). In 'noisy' case, the str should be either 'gaussian'
-        or 'uniform' (default is 'gaussian'), and the callable should accept
-        a random stream and output size.
-    perturbation_level : float, optional
-        The magnitude of the perturbation to the initial
-        guess in the 'perturbed_x0' feature. Default is 1e-3.
+        The distribution of the perturbation in the 'perturbed_x0' feature or
+        of the random noise in the 'noisy' feature. It is either a str or a
+        callable ``(random_stream, size) -> numpy.ndarray`` that returns
+        random numbers of the given size (the dimension of the problem for
+        'perturbed_x0', the number of values for 'noisy') drawn with the given
+        random stream. For 'perturbed_x0', the str is either 'spherical' or
+        'gaussian' (default is 'spherical'). For 'noisy', the str is either
+        'gaussian' or 'uniform' (default is 'gaussian').
+    perturbation_level : float or array_like, optional
+        The magnitude of the perturbation to the initial guess in the
+        'perturbed_x0' feature, relative to ``max(1, norm(x0))``: a
+        nonnegative scalar or a vector of length 1 or n (one magnitude per
+        coordinate). Default is 1e-3.
     noise_level : float, optional
         The magnitude of the noise in the 'noisy' feature.
         Default is 1e-3.
     noise_type : str, optional
-        The type of the noise in the 'noisy' features. It should
+        The type of the noise in the 'noisy' feature. It should
         be either 'absolute', 'relative', or 'mixed'. Default is 'mixed'.
     noise_mode : str, optional
         The mode of the noise in the 'noisy' feature. It should be either
-        'random' or 'deterministic'. Default is 'random'. When it is
-        'deterministic' and n_runs is not specified, n_runs defaults to 1.
+        'random' or 'deterministic'. Default is 'random'. With
+        'deterministic', the default number of runs of the feature is 1 (see
+        ``n_runs``: five runs are still used when ``solver_isrand`` marks a
+        randomized solver).
     noise_map : str or callable, optional
         The deterministic scalar noise map in the 'noisy' feature. It should
         be either 'chebyshev' or a callable ``x -> noise`` returning a real
@@ -409,8 +451,10 @@ def _benchmark(
         are unrelaxable or not in the 'unrelaxable_constraints' feature.
         Default is False.
     mesh_size : float, optional
-        The size of the mesh in the 'quantized' feature. Default
-        is 1e-3.
+        The size of the mesh in the 'quantized' feature. Each coordinate of
+        a point is moved to the nearest multiple of the mesh size; a
+        coordinate half way between two of them goes to the one farther
+        from zero, as in MATLAB. Default is 1e-3.
     mesh_type : str, optional
         The type of the mesh in the 'quantized' feature. It should
         be either 'absolute' or 'relative'. Default is 'absolute'.
@@ -553,17 +597,22 @@ def _benchmark(
         after all the problems are solved. For each problem, the original
         combined history plot is saved as ``PROBLEM.pdf``; raw-only and
         cumulative-minimum-only plots are saved under the ``raw`` and
-        ``cummin`` subfolders. Default is 'parallel'.
+        ``cummin`` subfolders. Default is 'parallel'. A load solves nothing
+        and draws the history plots after loading ('sequential' unless
+        'none' is given); with ``score_only`` no history plot is drawn.
     errorbar_type : str, optional
         The type of the uncertainty interval that can be
         either 'minmax' or 'meanstd'. When 'n_runs' is greater than 1, we run
         several times of the experiments and get average curves and
-        uncertainty intervals. Default is 'minmax', meaning that we takes the
-        pointwise minimum and maximum of the curves.
+        uncertainty intervals. Default is 'minmax', meaning that the band
+        goes from the pointwise minimum to the pointwise maximum of the
+        curves of the runs; 'meanstd' gives the mean plus or minus one
+        standard deviation (clipped to [0, 1] for the profiles).
     feature_stamp : str, optional
         The stamp of the feature with the given options. It is
         used to create the specific directory to store the results. Default
-        depends on features.
+        is generated from the feature and its options, for example
+        'noisy_0.001_mixed_gaussian' for the default 'noisy' feature.
     hist_aggregation : str, optional
         The aggregation method we use to reduce the number of points in the
         history plots. It can be 'min', 'mean', or 'max'. Default is 'min'.
@@ -599,10 +648,20 @@ def _benchmark(
         that name differs from the saved feature.
         Load only archives from trusted sources: saved Python options may
         contain pickle objects, whose deserialization can execute code.
-    max_eval_factor : int, optional
+    max_eval_factor : int or float, optional
         The factor multiplied to each problem's dimension to
-        get the maximum number of evaluations for each problem. Default is
-        500.
+        get the maximum number of evaluations for each problem, which is
+        ``ceil(max_eval_factor * n)``. Default is 500. Only the evaluations within this budget are recorded and used
+        by the profiles. Reaching the budget does not stop a solver: a
+        further evaluation returns the last value obtained within the
+        budget. A solver that still evaluates after two times the budget
+        is stopped by an exception (``StopIteration``) raised from the
+        objective or constraint function. Unless the solver handles that
+        exception and returns a point, the run then has no output: its
+        history stands, the initial point is recorded in place of the
+        output, and the run never passes the output-based test.
+        ``test_log/report.txt`` lists the runs stopped in this way apart
+        from the runs in which the solver failed by itself.
     max_tol_order : int, optional
         The maximum order of the tolerance. In any profile
         (performance profiles, data profiles, and log-ratio profiles), we
@@ -653,7 +712,13 @@ def _benchmark(
         the maximum score of the solvers. Default is True.
     project_x0 : bool, optional
         Whether to project the initial point to the feasible set.
-        Default is False.
+        Default is False. The projection is exact for bound constraints.
+        Otherwise it is computed numerically (here by SciPy, in the MATLAB
+        version by ``lsqr``, ``lsqlin`` or ``fmincon``), to the accuracy of
+        the routine used: for linear constraints the projected points of
+        the two versions agree to about 1e-13, for nonlinear constraints
+        only to about 1e-9 to 1e-8, and the runs that start from them can
+        differ between the two versions accordingly.
     run_plain : bool, optional
         Whether to run an extra experiment with the 'plain'
         feature. Default is False.
@@ -707,8 +772,17 @@ def _benchmark(
     score_weight_fun : callable, optional
         The weight function to calculate the scores of the
         solvers in the performance and data profiles. It should be a callable
-        representing a nonnegative function in R^+. Default is a constant
-        function returning 1.
+        representing a nonnegative function in R^+. The score of a profile is
+        the integral of the profile times this function over the plotted
+        range of the x-axis, in the plotted coordinate (the logarithmic one
+        with ``semilogx``). The function is evaluated at many points at once
+        and must accept an array; a negative value is an error. A constant
+        weight is integrated exactly. Any other weight is integrated on each
+        interval where the profile is constant by a composite Simpson rule,
+        refined until its estimated relative error is below 1e-10, with at
+        most 4096 panels per interval (a jump of the weight inside an interval
+        then leaves an error of at most the jump times the length of a
+        panel). Default is a constant function returning 1.
     seed : int, optional
         The seed of the random number generator. Default is 0.
     semilogx : bool, optional
@@ -718,18 +792,22 @@ def _benchmark(
         are displayed in the original ``n_eval / (n + 1)`` units, typically
         ``0, 1, 2, 4, ...``. Default is True.
     silent : bool, optional
-        Whether to show the information of the progress. With True, no
-        progress information is printed, also when loading saved results,
-        and 'solver_verbose' is 0. Default is False.
+        Whether to suppress the information about the progress. With True,
+        no progress information is printed, also when loading saved
+        results, and 'solver_verbose' is 0; ``test_log/log.txt``, which
+        records what is printed, receives none either. Default is False.
     solver_isrand : list of bool, optional
-        Whether the solvers are randomized or not. Default is
-        a list of bools of the same length as the number of solvers, where
-        the value is True if the solver is randomized, and False otherwise.
-        Note that if 'n_runs' is not specified, we will set it 5 for the
-        randomized solvers.
+        Whether each solver is randomized. Default is False for every solver.
+        If one of them is True and 'n_runs' is not given, 5 runs are used.
     solver_names : list of str, optional
-        The names of the solvers. Default is the names of the
-        callables in solvers.
+        The names of the solvers, all different. Default is the names of the
+        callables in solvers. With ``load``, the names of the loaded
+        experiment are the default, and other names given here rename the
+        solvers in the whole new experiment (folder name, figures,
+        ``report.txt`` and the saved data, so that a later load of the new
+        experiment shows them too); the names under which the solvers were
+        run are then listed in ``report.txt`` as source solver names and
+        kept in the saved data as ``source_solver_names``.
     solver_verbose : int, optional
         The level of the verbosity of the solvers. 0 means
         no verbosity, 1 means some verbosity, and 2 means full verbosity.
@@ -910,13 +988,15 @@ def _benchmark(
         Scores of the solvers based on the profiles. See 'score_fun' in
         'Other Parameters' for more details.
     profile_scores : numpy.ndarray or None
-        A 4D array containing scores for all profiles. The first dimension corresponds to the
+        None with ``problem`` and when no problem is selected; otherwise
+        a 4D array containing scores for all profiles. The first dimension corresponds to the
         index of the solver, the second to the index of tolerance starting from 1, the third
         represents history-based or output-based profiles, and the fourth represents
         performance profiles, data profiles, or log-ratio profiles. A profile at a
         tolerance no solver meets scores 0.
     curves : list of dict or None
-        A list containing the curves of all the profiles. A profile at a tolerance
+        None with ``problem`` and when no problem is selected; otherwise
+        a list containing the curves of all the profiles. A profile at a tolerance
         no solver meets keeps None in place of its curves.
 
     Raises
@@ -982,20 +1062,30 @@ def _benchmark(
        previous experiment and draws profiles using the provided options.
        Available options in this mode are:
 
-       - *Profile and plot options*: ``benchmark_id``, ``solver_names``,
-         ``feature_stamp``, ``errorbar_type``, ``savepath``,
-         ``max_tol_order``, ``merit_fun``, ``run_plain``, ``score_only``,
-         ``summarize_performance_profiles``,
+       - *Profile and plot options*: ``n_jobs``, ``benchmark_id``,
+         ``solver_names``, ``feature_stamp``, ``errorbar_type``,
+         ``hist_aggregation``, ``savepath``, ``max_tol_order``,
+         ``merit_fun``, ``run_plain``, ``score_only``,
+         ``draw_hist_plots``, ``summarize_performance_profiles``,
          ``summarize_data_profiles``,
          ``summarize_log_ratio_profiles``,
          ``summarize_output_based_profiles``, ``silent``, ``semilogx``,
          ``normalized_scores``, ``score_weight_fun``, ``score_fun``,
          ``solvers_to_load``, ``line_colors``, ``line_styles``,
-         ``line_widths``, ``bar_colors``.
-       - *Feature options*: none.
+         ``line_widths``, ``bar_colors``, ``plot_options`` and the six
+         options for the axis labels.
+       - *Feature options*: none (``feature_name`` only names the feature).
        - *Problem options*: ``plibs``, ``ptype``, ``mindim``, ``maxdim``,
          ``minb``, ``maxb``, ``minlcon``, ``maxlcon``, ``minnlcon``,
-         ``maxnlcon``, ``mincon``, ``maxcon``, ``excludelist``.
+         ``maxnlcon``, ``mincon``, ``maxcon``, ``problem_names``,
+         ``excludelist``. They select among the saved problems.
+
+       A load runs no solver. Solvers given together with ``load``, the
+       options of a feature, ``n_runs``, ``seed``, ``solver_isrand``,
+       ``project_x0``, ``max_eval_factor``, ``solver_verbose`` and
+       ``custom_problem_libs_path`` cannot be applied: a warning names
+       those that are given, and the results are those of the loaded
+       experiment.
 
     4. More information about OptiProfiler can be found at
        https://www.optprof.com.
@@ -1115,10 +1205,11 @@ def _benchmark(
     if not isinstance(feature_name, str):
         raise ValueError(f'Unknown feature name: {feature_name}.')
 
-    # Process the problem if provided.
-    has_single_problem = kwargs.get('problem') is not None
-    if has_single_problem:
-        problem = kwargs.pop('problem')
+    # Process the problem if provided. `problem=None` is the same as no problem.
+    problem = kwargs.pop('problem', None)
+    has_single_problem = problem is not None
+    if has_single_problem and not isinstance(problem, Problem):
+        raise TypeError(f'Option `problem` must be an instance of the class Problem, not {type(problem).__name__}.')
 
     # Get the different options from the keyword arguments.
     feature_options = {}
@@ -1152,6 +1243,9 @@ def _benchmark(
 
     # Whether to load the existing results.
     is_load = ProfileOption.LOAD in profile_options and profile_options[ProfileOption.LOAD] is not None
+    if solvers is None and not is_load:
+        # `load` is given, but as None or as an empty string, which both mean "do not load".
+        raise ValueError('Either solvers or the \'load\' option must be given.')
     if is_load and has_single_problem:
         raise ValueError('Options `load` and `problem` cannot be used together: `load` replots a saved '
                          'experiment without running any solver, while `problem` runs the solvers on '
@@ -1172,6 +1266,15 @@ def _benchmark(
             f'Option {ProblemOption.PLIB_OPTIONS} cannot be used with the `load` '
             'option because a saved experiment is not reloaded from its problem library.'
         )
+    if has_single_problem and not profile_options.get(ProfileOption.SILENT, False):
+        # The options that select problems from libraries have nothing to select from: say so
+        # instead of accepting them silently.
+        selection_only = {option.value for option in ProblemOption}
+        unused = [name for name in map(str, options_user) if name in selection_only]
+        if unused:
+            print_log_message('WARNING', 'The solvers are run on the problem given by the option `problem` only, '
+                              'so the following options, which select problems from libraries, are not applied: '
+                              + ', '.join(unused) + '.')
 
     # Load the existing results if needed.
     # If 'load' is specified, we skip the solving phase and restore the results from disk.
@@ -1211,6 +1314,24 @@ def _benchmark(
                               f'feature of the loaded experiment, "{archived_feature_name(results_plibs[0])}". The '
                               f'summary title, the README and the log name "{feature.name}"; the results are those '
                               'of the loaded experiment.')
+    if is_load:
+        # A load runs no solver. The arguments that only steer the runs (the solvers, the
+        # options of the feature, the budget, the seed, ...) cannot be applied: say so
+        # instead of accepting them silently.
+        run_only = {option.value for option in FeatureOption} | {
+            ProfileOption.N_RUNS.value, ProfileOption.SEED.value, ProfileOption.SOLVER_ISRAND.value,
+            ProfileOption.PROJECT_X0.value, ProfileOption.MAX_EVAL_FACTOR.value, ProfileOption.SOLVER_VERBOSE.value,
+            ProblemOption.CUSTOM_PROBLEM_LIBS_PATH.value}
+        unused = [name for name in map(str, options_user) if name.lower() in run_only]
+        if solvers is not None:
+            unused.insert(0, 'solvers')
+        if unused:
+            print_log_message('WARNING', 'A load runs no solver, so the following arguments are not applied: '
+                              + ', '.join(unused) + '. The results are those of the loaded experiment.')
+        if profile_options.get(ProfileOption.RUN_PLAIN, False) and not any(
+                results_plib.get('results_plib_plain') for results_plib in results_plibs):
+            print_log_message('WARNING', 'The option run_plain is true, but the loaded experiment has no run with the '
+                              '"plain" feature; the profiles use the loaded histories only.')
 
     # Resolve the primary experiment plan once the solver metadata is known:
     # explicit ``n_runs``, else five runs with a randomized solver (not on
@@ -1221,6 +1342,10 @@ def _benchmark(
     if primary_plan.origin == 'randomized_solvers' and (ProfileOption.SILENT not in profile_options or not profile_options[ProfileOption.SILENT]):
         print_log_message('INFO', f'We set {ProfileOption.N_RUNS} to 5 since it is not specified and at least one solver is randomized.')
     
+    # The selection options of this call itself: a library that is not bundled is told when a
+    # problem that it selected does not satisfy them (the defaults are not held against it).
+    explicit_selection = {option.value: problem_options[option] for option in _SELECTION_OPTIONS if option in problem_options}
+
     # Set default values for the unspecified options.
     problem_options = get_default_problem_options(problem_options)
     profile_options = get_default_profile_options(solvers, feature, profile_options)
@@ -1251,6 +1376,10 @@ def _benchmark(
 
     # Set the options for plotting.
     profile_context = set_profile_context(profile_options)
+    if not profile_options[ProfileOption.SCORE_ONLY]:
+        # The texts of the user are written on the figures after the runs; one that cannot be
+        # written is found now.
+        check_texts_can_be_drawn(solver_names, profile_options)
     if not profile_options[ProfileOption.SILENT]:
         if profile_context.get('text.usetex', False):
             print_log_message('INFO', 'Rendering plot text with LaTeX (a latex executable was found on the PATH).')
@@ -1268,6 +1397,7 @@ def _benchmark(
 
     # Reserve a fresh directory atomically; a repeated timestamp is not permission
     # to overwrite another experiment (including the source of a load call).
+    path_out_existed = path_out.exists()
     if not profile_options[ProfileOption.SCORE_ONLY]:
         stamp, time_stamp = _reserve_experiment_directory(
             path_out, solver_names, problem_options, feature_stamp, time_stamp)
@@ -1312,6 +1442,9 @@ def _benchmark(
     # Save the options and record the log. A score_only run has the same
     # console logging (also for workers), without a log file.
     log_file = None if profile_options[ProfileOption.SCORE_ONLY] else path_log / 'log.txt'
+    # The log file starts with what was printed before it existed (the checks of the
+    # options, the information about a loaded experiment).
+    write_printed_log_messages(log_file)
     log_queue, listener = setup_main_process_logging(log_file=log_file, level=logging.INFO)
     logging_resources['log_queue'] = log_queue
     logging_resources['listener'] = listener
@@ -1377,12 +1510,13 @@ def _benchmark(
         try:
             init_readme(path_readme_feature)
             if path_hist_plots is not None:
-                add_to_readme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder.')
-                add_to_readme(path_readme_feature, 'history_plots_summary.pdf', 'File, the summary PDF of combined history plots for all problems.')
+                # The summary PDFs are inside this folder, one per problem library; no file
+                # of that kind is written beside it.
+                add_to_readme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder. For each problem library, LIBRARY_history_plots_summary.pdf in this folder is the summary PDF of its combined history plots.')
             add_to_readme(path_readme_feature, 'test_log', 'Folder, containing log files and other useful experimental data.')
         except Exception as exc:
             if not profile_options[ProfileOption.SILENT]:
-                logger.warning(f'Fail to create the README.txt file in {path_stamp}.')
+                logger.warning(f'Fail to create the README.txt file in {log_path(path_stamp)}.')
                 logger.warning(f'Error message: {shorten_log_message(exc)}')
 
     # We try to copy the script or function that calls the benchmark function to the log directory.
@@ -1395,7 +1529,7 @@ def _benchmark(
                 add_to_readme(path_readme_log, os.path.basename(caller_path), 'File, the script or function that calls the benchmark function.')
                 if not profile_options[ProfileOption.SILENT]:
                     logger.info('The script or function that calls `benchmark` function is copied to:')
-                    logger.info(f'{path_log}')
+                    logger.info(log_path(path_log))
         except Exception as exc:
             if not profile_options[ProfileOption.SILENT]:
                 logger.warning('Failed to copy the script or function that calls `benchmark` function to the log directory.')
@@ -1460,7 +1594,7 @@ def _benchmark(
                     shutil.move(file, path_stamp / file.name)
                 shutil.rmtree(path_hist_plots)
                 if not profile_options[ProfileOption.SILENT]:
-                    logger.info(f'Detailed results stored in: {path_stamp}')
+                    logger.info(f'Detailed results stored in: {log_path(path_stamp)}')
             except:
                 pass
         
@@ -1578,6 +1712,8 @@ def _benchmark(
             logger.info(f'- Feature stamp: {feature_stamp}')
 
         # We will solve all the problems from all the problem libraries that user specified in the `problem_options`.
+        # The number of problems that each library selects; an experiment without any is not kept.
+        n_selected = []
         plibs = problem_options[ProblemOption.PLIBS]
         results_plibs = []
         merit_failure = None
@@ -1599,12 +1735,42 @@ def _benchmark(
             is_plot_parallel = profile_options[ProfileOption.DRAW_HIST_PLOTS] == 'parallel'
 
             # Solve all the problems from the current problem library with the specified options and get the computation results.
-            results_plib = _solve_all_problems(solvers, plib, feature, primary_plan, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue, input_route=feature_input, feature_stamp_origin=feature_stamp_origin,
-                                              **({'_report': report} if report is not None else {}))
+            try:
+                results_plib = _solve_all_problems(solvers, plib, feature, primary_plan, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue, input_route=feature_input, feature_stamp_origin=feature_stamp_origin,
+                                                  _selected=n_selected, _explicit_selection=explicit_selection,
+                                                  **({'_report': report} if report is not None else {}))
+            except UnguardedScriptError:
+                # The workers could not start (the script has no `if __name__ == '__main__':`
+                # guard), so nothing was solved. The folder that this call created for the
+                # experiment holds no result: do not leave it behind, nor the folder of the
+                # benchmark if this call created it.
+                _close_logging_resources(logging_resources, aborting=True)
+                if not profile_options[ProfileOption.SCORE_ONLY]:
+                    if report is not None:
+                        report.forget_output_directory()
+                    shutil.rmtree(path_stamp, ignore_errors=True)
+                    if not path_out_existed:
+                        try:
+                            path_out.rmdir()
+                        except OSError:
+                            pass
+                raise
 
             # If there are no problems selected or solved, skip the rest of the code, and continue to the next library.
             if results_plib is None:
                 continue
+
+            # A solver that does not stop within the budget is ended at two times the budget.
+            # Say once what that means, instead of a warning for each such run.
+            limit_stops = np.asarray(results_plib.get('solver_evaluation_limit_stops', False))
+            if np.any(limit_stops) and not profile_options[ProfileOption.SILENT]:
+                factor = profile_options[ProfileOption.MAX_EVAL_FACTOR]
+                logger.warning(
+                    f'{int(np.sum(limit_stops))} of the {limit_stops.size} solver runs on the problems of "{plib}" did not '
+                    f'stop within the budget of max_eval_factor * n = {factor:g} * n evaluations and were ended by '
+                    'OptiProfiler at two times the budget. Their histories are kept; such a run has no output, so it '
+                    'never passes the output-based test. To avoid this, let the solvers use at most the budget'
+                    + ('.' if profile_options[ProfileOption.SCORE_ONLY] else '; the runs are listed in report.txt.'))
 
             # Compute the merit values.
             merit_fun = profile_options[ProfileOption.MERIT_FUN]
@@ -1691,11 +1857,30 @@ def _benchmark(
         # Remove the None elements from results_plibs.
         results_plibs = [results_plib for results_plib in results_plibs if results_plib is not None]
         if len(results_plibs) == 0:
+            # There is nothing to draw or to score, and the scores returned are zeros. Say so
+            # also when `silent` is true: this is a warning, not progress information.
             if not profile_options[ProfileOption.SILENT]:
                 logger.info('')
-                logger.info('No problems are selected or solved from any problem library.')
+            if sum(n_selected) == 0:
+                logger.warning('No problem is selected from any problem library by the given options, so no solver is run, '
+                               'no profile is drawn and the scores returned are zeros. Please check the options that '
+                               'select problems.')
+            else:
+                logger.warning('No problem from any problem library was solved successfully, so no profile is drawn '
+                               'and the scores returned are zeros.')
             # Close the listener of the logger before returning.
             _close_logging_resources(logging_resources)
+            if sum(n_selected) == 0 and not profile_options[ProfileOption.SCORE_ONLY]:
+                # An experiment without problems has nothing to keep: do not leave its folder
+                # behind, nor the folder of the benchmark if this call created it.
+                if report is not None:
+                    report.forget_output_directory()
+                shutil.rmtree(path_stamp, ignore_errors=True)
+                if not path_out_existed:
+                    try:
+                        path_out.rmdir()
+                    except OSError:
+                        pass
             return solver_scores, None, None
 
     # Preserve completed numerical results before report publication and
@@ -1714,6 +1899,8 @@ def _benchmark(
             # successfully. An interrupted solve/save must not become `latest`.
             marker_name = f'time_stamp_{time_stamp}.txt'
             (path_log / marker_name).write_text(time_stamp, encoding='utf-8')
+            add_to_readme(path_readme_log, 'data_for_loading.h5',
+                          'File, storing the data of the current experiment for future loading.')
             add_to_readme(path_readme_log, marker_name,
                           'File, recording the time stamp of the saved experiment.')
             if report is not None:
@@ -1746,7 +1933,7 @@ def _benchmark(
             # ERROR records are shortened to one line; keep the path, which
             # can be long, in a wrapped INFO record so the hint survives.
             logger.error('The merit function failed. Reload the saved results with a corrected merit_fun.')
-            logger.info(f'The solver results were saved in {path_log}.')
+            logger.info(f'The solver results were saved in {log_path(path_log)}.')
         raise merit_failure
 
     # Draw history plots sequentially if draw_hist_plots is set to 'sequential'.
@@ -1760,7 +1947,7 @@ def _benchmark(
             if not profile_options[ProfileOption.SILENT]:
                 logger.info(f'Sequentially drawing history plots for problems from the problem library "{plib}".')
                 logger.info('This may take a while if there are many problems solved from this problem library.')
-                logger.info(f'The history plots for each problem will be saved in: {path_hist_plots / plib}')
+                logger.info(f'The history plots for each problem will be saved in: {log_path(path_hist_plots / plib)}')
 
             # Create directory to store the history plots for each problem library.
             path_hist_plots_plib = path_hist_plots / plib if path_hist_plots is not None else None
@@ -1778,6 +1965,13 @@ def _benchmark(
                 fun_init = results_plib['fun_inits'][i_problem]
                 maxcv_init = results_plib['maxcv_inits'][i_problem]
                 n_eval = results_plib['n_evals'][i_problem]
+                # The histories of a library share one array, padded to the budget of its
+                # largest problem. The display aggregation is keyed on the padded length of
+                # the problem itself, as when the plot is drawn while the problem is solved:
+                # otherwise the same data gives a coarser figure here and on load.
+                own_length = _own_history_length(fun_history.shape[-1], problem_dim, n_eval, results_plib['max_eval_factor'])
+                fun_history = fun_history[..., :own_length]
+                maxcv_history = maxcv_history[..., :own_length]
 
                 # Draw the history plot for this problem.
                 history_capture = {} if report is not None else None
@@ -2030,6 +2224,9 @@ def _build_profiles(
 
         solver_abnormal_terminations_merged = _collect_flag('solver_abnormal_terminations')
         solver_output_fallbacks_merged = _collect_flag('solver_output_fallbacks')
+        # Experiments saved before these runs were recorded apart list them with the failures.
+        limit_stops_recorded = all('solver_evaluation_limit_stops' in plib_dict for plib_dict in results_plibs)
+        solver_evaluation_limit_stops_merged = _collect_flag('solver_evaluation_limit_stops')
 
         # Every summary writer must be closed before a failure propagates: the
         # exception's traceback keeps this frame, and with it the writers,
@@ -2261,24 +2458,35 @@ def _build_profiles(
                     # crash IS preserved and used for history-based
                     # profiles; only the output-based profile is
                     # affected (the run never passes it -- see the next
-                    # section).
+                    # section). The runs that the package stopped at two
+                    # times the budget are not failures of a solver and
+                    # have their own section.
                     solver_names_no_esc = [s.replace('\\_', '_') for s in profile_options[ProfileOption.SOLVER_NAMES]]
-                    fid.write('\n')
-                    fid.write('## Solver runs that terminated abnormally (history is preserved; the output never passes the output-based test)\n')
-                    if np.any(solver_abnormal_terminations_merged):
-                        for i_solver in range(n_solvers):
-                            for i_run in range(n_runs):
-                                col = solver_abnormal_terminations_merged[:, i_solver, i_run]
-                                if np.any(col):
-                                    fid.write('\n')
-                                    fid.write(f'solver = {solver_names_no_esc[i_solver]:<{len(max(solver_names_no_esc, key=len))}s}  run = {i_run + 1:<3d}:\t\t')
-                                    for i_problem in range(n_problems):
-                                        if col[i_problem]:
-                                            fid.write(f'{problem_names_merged[i_problem]:<{max_name_length}s} ')
+                    sections = [
+                        ('## Solver runs that terminated abnormally (history is preserved; the output never passes the output-based test)',
+                         solver_abnormal_terminations_merged & ~solver_evaluation_limit_stops_merged),
+                        ('## Solver runs stopped by OptiProfiler at two times the maximum number of evaluations (history is preserved; '
+                         'the output never passes the output-based test)', solver_evaluation_limit_stops_merged)]
+                    for i_section, (title, flags) in enumerate(sections):
                         fid.write('\n')
-                    else:
-                        fid.write('\n')
-                        fid.write('This part is empty.\n')
+                        fid.write(title + '\n')
+                        if np.any(flags):
+                            for i_solver in range(n_solvers):
+                                for i_run in range(n_runs):
+                                    col = flags[:, i_solver, i_run]
+                                    if np.any(col):
+                                        fid.write('\n')
+                                        fid.write(f'solver = {solver_names_no_esc[i_solver]:<{len(max(solver_names_no_esc, key=len))}s}  run = {i_run + 1:<3d}:\t\t')
+                                        for i_problem in range(n_problems):
+                                            if col[i_problem]:
+                                                fid.write(f'{problem_names_merged[i_problem]:<{max_name_length}s} ')
+                            fid.write('\n')
+                        elif i_section == 1 and not limit_stops_recorded:
+                            fid.write('\n')
+                            fid.write('The loaded experiment does not record these runs apart; they are among the runs of the previous section.\n')
+                        else:
+                            fid.write('\n')
+                            fid.write('This part is empty.\n')
 
                     # Record (solver, problem, run) triples whose output
                     # was REPLACED by the initial point because the
@@ -2412,16 +2620,16 @@ def _build_profiles(
             if is_summary:
                 logger.info('')
                 logger.info('Summary PDF of the profiles is saved as:')
-                logger.info(f'{path_stamp / f"summary_{stamp}.pdf"}')
+                logger.info(log_path(path_stamp / f"summary_{stamp}.pdf"))
             logger.info('')
             logger.info('Single profiles are stored in:')
-            logger.info(f'{path_stamp / "detailed_profiles"}')
+            logger.info(log_path(path_stamp / "detailed_profiles"))
             logger.info('')
             logger.info('Report of the experiment is saved as:')
-            logger.info(f'{path_report}')
+            logger.info(log_path(path_report))
             logger.info('')
             logger.info('Check the README file for more information about the experiment and the results:')
-            logger.info(f'{path_readme_feature}')
+            logger.info(log_path(path_readme_feature))
             logger.info('')
             logger.info('=' * 70)
 
@@ -2445,12 +2653,13 @@ def benchmark(
         from .eval_report import EvalReport
         report = EvalReport(report_path, kwargs)
     try:
-        result = _benchmark(
-            solvers,
-            _logging_resources=logging_resources,
-            **({'_eval_report': report} if report is not None else {}),
-            **kwargs,
-        )
+        with record_printed_log_messages():
+            result = _benchmark(
+                solvers,
+                _logging_resources=logging_resources,
+                **({'_eval_report': report} if report is not None else {}),
+                **kwargs,
+            )
         # Stop the log listener thread before the report harvests artifacts:
         # the receipt of test_log/log.txt must describe the flushed final file,
         # not one the listener is still writing (a stale 0-byte receipt was
@@ -2503,7 +2712,7 @@ def _resolve_benchmark_plib_options(problem_options):
     }
 
 
-def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, _report=None, _report_role='primary', input_route=None, feature_stamp_origin=None):
+def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, _report=None, _report_role='primary', input_route=None, feature_stamp_origin=None, _selected=None, _explicit_selection=None):
     """
     Solve all problems in plib satisfying problem_options using solvers in the solvers and stores the computing results.
     """
@@ -2584,6 +2793,8 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
 
     if _report is not None:
         _report.selection(plib, problem_names, provider=library_ref, role=_report_role)
+    if _selected is not None:
+        _selected.append(len(problem_names))
     if not problem_names:
         if not profile_options[ProfileOption.SILENT]:
             logger.info('')
@@ -2594,11 +2805,17 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
     len_problem_names = max(len(name) for name in problem_names)
     max_eval_factor = profile_options[ProfileOption.MAX_EVAL_FACTOR]
     profile_options_log, solver_aliases_used = _with_solver_log_names(profile_options, len_problem_names)
+    profile_options_log[_N_SELECTED_PROBLEMS_KEY] = n_problems
     if _report is not None:
         profile_options_log['_eval_report_enabled'] = True
+    if _explicit_selection and not library_ref.is_builtin:
+        # The selector of a library applies the selection options itself. The bundled libraries
+        # do; another library may not, and then solves problems that the caller excluded.
+        profile_options_log[_EXPLICIT_SELECTION_KEY] = dict(_explicit_selection)
     if not profile_options[ProfileOption.SILENT]:
         logger.info('')
-        logger.info(f'There are {n_problems} problems selected from "{plib}" to test.')
+        logger.info(f'There is 1 problem selected from "{plib}" to test.' if n_problems == 1
+                    else f'There are {n_problems} problems selected from "{plib}" to test.')
         if solver_aliases_used:
             _log_solver_aliases(logger, profile_options[ProfileOption.SOLVER_NAMES], profile_options_log[_SOLVER_LOG_NAMES_KEY])
 
@@ -2663,6 +2880,7 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
     # Scalar facts and bounded prepared plot arrays cross the process boundary,
     # never the parent collector or extra raw history copies.
     completed_results = []
+    selection_mismatches = []
     for result in results:
         if result is None:
             continue
@@ -2671,10 +2889,25 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
                 _report.record_load_failure(plib, role=_report_role,
                                             **result['_eval_report_failure'])
             continue
+        mismatch = result.pop(_SELECTION_MISMATCH_KEY, None)
+        if mismatch:
+            selection_mismatches.append(f"{result['problem_name']} ({mismatch})")
         if _report is not None:
             _report.add_problem(result, plib, role=_report_role)
         completed_results.append(result)
     results = completed_results
+    if selection_mismatches:
+        # One warning for the library. `silent` does not suppress it: the results hold problems
+        # that the options of the call excluded.
+        shown = '; '.join(selection_mismatches[:5])
+        if len(selection_mismatches) > 5:
+            shown += f'; and {len(selection_mismatches) - 5} more'
+        logger.warning(
+            f'{len(selection_mismatches)} of the {n_problems} problems that the problem library "{plib}" selected do not '
+            f'satisfy the selection options of this call: {shown}. The selector of a problem library has to apply '
+            'the options ptype, mindim, maxdim, minb, maxb, minlcon, maxlcon, minnlcon, maxnlcon, mincon and maxcon '
+            'that it receives; OptiProfiler solves the problems that the selector returns, so these are in the results.'
+        )
     n_problems = len(results)
 
     if n_problems == 0:
@@ -2709,6 +2942,10 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
     ])
     solver_output_fallbacks = np.array([
         r.get('solver_output_fallback', np.zeros((n_solvers, n_runs), dtype=bool))
+        for r in results
+    ])
+    solver_evaluation_limit_stops = np.array([
+        r.get('solver_evaluation_limit_stop', np.zeros((n_solvers, n_runs), dtype=bool))
         for r in results
     ])
 
@@ -2748,6 +2985,9 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
     results['problem_names_options'] = problem_options[ProblemOption.PROBLEM_NAMES]
     results['excludelist'] = problem_options[ProblemOption.EXCLUDELIST]
     results['feature_stamp'] = profile_options[ProfileOption.FEATURE_STAMP]
+    # The budget factor of the run. A load draws the history plot of a problem from its
+    # padded length, ceil(max_eval_factor * dimension), and cannot take it from its own call.
+    results['max_eval_factor'] = float(max_eval_factor)
     # Ordered stage provenance of the feature (JSON text, callables described,
     # never executed). Archives written before compositions existed lack it.
     results['feature_pipeline'] = feature_pipeline_text(
@@ -2772,6 +3012,7 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
     results['solvers_successes'] = solvers_successes
     results['solver_abnormal_terminations'] = solver_abnormal_terminations
     results['solver_output_fallbacks'] = solver_output_fallbacks
+    results['solver_evaluation_limit_stops'] = solver_evaluation_limit_stops
     results['reference_records'] = [r['reference_records'] for r in completed_results]
     results['reference_fallback_reasons'] = [r['reference_fallback_reasons'] for r in completed_results]
     results['reference_history_failures'] = [r['reference_history_failures'] for r in completed_results]
@@ -2812,8 +3053,54 @@ def _solve_one_problem_wrapper(solvers, feature, plan, problem_name, len_problem
             return {'_eval_report_failure': {'problem': problem_name,
                                             'exception_type': type(exc).__name__}}
         return None
+    mismatch = _selection_mismatch(problem, profile_options.get(_EXPLICIT_SELECTION_KEY))
     result = _solve_one_problem(solvers, problem, feature, plan, problem_name, len_problem_names, profile_options, is_plot, path_hist_plots)
+    if mismatch and isinstance(result, dict):
+        result[_SELECTION_MISMATCH_KEY] = mismatch
     return result
+
+
+# The selection options that the caller gave explicitly, passed to the tasks of a library that is
+# not bundled, and what a loaded problem does not satisfy of them (see `_selection_mismatch`).
+_EXPLICIT_SELECTION_KEY = '_explicit_selection'
+_SELECTION_MISMATCH_KEY = '_selection_mismatch'
+_SELECTION_OPTIONS = (
+    ProblemOption.PTYPE, ProblemOption.MINDIM, ProblemOption.MAXDIM, ProblemOption.MINB, ProblemOption.MAXB,
+    ProblemOption.MINLCON, ProblemOption.MAXLCON, ProblemOption.MINNLCON, ProblemOption.MAXNLCON,
+    ProblemOption.MINCON, ProblemOption.MAXCON)
+
+
+def _selection_mismatch(problem, selection):
+    """
+    What a loaded problem does not satisfy of the selection options of the call, as a short text.
+
+    The text is empty when the problem satisfies them all, or when there is nothing to check.
+    Only the properties that the given options concern are read from the problem.
+    """
+    if not selection:
+        return ''
+    sizes = ((ProblemOption.MINDIM, ProblemOption.MAXDIM, 'dimension', 'n'),
+             (ProblemOption.MINB, ProblemOption.MAXB, 'number of bound constraints', 'mb'),
+             (ProblemOption.MINLCON, ProblemOption.MAXLCON, 'number of linear constraints', 'mlcon'),
+             (ProblemOption.MINNLCON, ProblemOption.MAXNLCON, 'number of nonlinear constraints', 'mnlcon'),
+             (ProblemOption.MINCON, ProblemOption.MAXCON, 'number of constraints', 'mcon'))
+    reasons = []
+    try:
+        if ProblemOption.PTYPE.value in selection and problem.ptype not in selection[ProblemOption.PTYPE.value]:
+            reasons.append(f"type '{problem.ptype}' is not in ptype = '{selection[ProblemOption.PTYPE.value]}'")
+        for lower, upper, label, attribute in sizes:
+            lower, upper = lower.value, upper.value
+            if lower not in selection and upper not in selection:
+                continue
+            size = getattr(problem, attribute)
+            if lower in selection and size < selection[lower]:
+                reasons.append(f'{label} {size} < {lower} = {selection[lower]}')
+            if upper in selection and size > selection[upper]:
+                reasons.append(f'{label} {size} > {upper} = {selection[upper]}')
+    except Exception:
+        # A problem whose properties cannot be read is the business of the run, not of this check.
+        return ''
+    return ', '.join(reasons)
 
 
 def _safe_history_pdf_file_name(problem_name):
@@ -2862,8 +3149,6 @@ def _save_problem_history_pdf(pdf_path, mode, problem_name, problem_type, proble
         try:
             title_text = _format_problem_feature_title(problem_name, profile_options[ProfileOption.FEATURE_STAMP], profile_context)
             title_fontsize = _history_title_fontsize(title_text, default_width)
-            if mode == 'combined':
-                fig_summary.suptitle(title_text, fontsize=title_fontsize).set_gid('optiprofiler-title')
 
             axs_summary = []
             for i_row in range(n_rows):
@@ -2880,10 +3165,12 @@ def _save_problem_history_pdf(pdf_path, mode, problem_name, problem_type, proble
                           solver_names, cell_axs_summary, is_cum, problem_type, problem_dim, n_eval,
                           profile_options, default_height, show_xlabel=i_row == n_rows - 1)
 
-            if mode != 'combined':
-                axs_summary[n_cols // 2].set_title(title_text, fontsize=title_fontsize, pad=8)
+            # The title stands above the middle panel of the first row, which is the middle of the
+            # panels. (A title of the figure is centred on the page, whose left part holds the
+            # labels of the y-axes: it stood left of the middle of the panels, far above them.)
+            axs_summary[n_cols // 2].set_title(title_text, fontsize=title_fontsize, pad=8).set_gid('optiprofiler-title')
             if mode == 'combined':
-                fig_summary.tight_layout(rect=[0.055, 0.04, 0.98, 0.97], h_pad=2.0, w_pad=1.5)
+                fig_summary.tight_layout(rect=[0.055, 0.04, 0.98, 0.98], h_pad=2.0, w_pad=1.5)
             else:
                 fig_summary.tight_layout(rect=[0.055, 0.055, 0.98, 0.98], h_pad=1.2, w_pad=1.5)
 
@@ -2938,6 +3225,56 @@ def _export_problem_history_plots(problem_name, problem_type, problem_dim, solve
         )
 
 
+def _physical_memory():
+    """Number of bytes of physical memory of this machine, or None if it cannot be determined."""
+    try:
+        return int(os.sysconf('SC_PAGE_SIZE')) * int(os.sysconf('SC_PHYS_PAGES'))
+    except (AttributeError, ValueError, OSError):
+        pass
+    try:
+        import ctypes
+
+        class _MemoryStatus(ctypes.Structure):
+            _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong)] + [
+                (name, ctypes.c_ulonglong) for name in (
+                    'ullTotalPhys', 'ullAvailPhys', 'ullTotalPageFile', 'ullAvailPageFile',
+                    'ullTotalVirtual', 'ullAvailVirtual', 'ullAvailExtendedVirtual')]
+
+        status = _MemoryStatus()
+        status.dwLength = ctypes.sizeof(_MemoryStatus)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return int(status.ullTotalPhys)
+    except Exception:
+        pass
+    return None
+
+
+def _check_history_memory(problem, problem_name, n_solvers, n_runs, max_eval, profile_options):
+    """
+    Refuse a run whose histories cannot be held in memory, before anything is allocated.
+
+    The objective values and the constraint violations of every evaluation within the budget
+    are kept: two arrays of ``n_solvers * n_runs * max_eval`` numbers for a problem, and after
+    the runs the same for all the problems of the library together, padded to the largest
+    budget. A very large ``max_eval_factor`` or ``n_runs`` therefore needs more memory than
+    the machine has; without this check such a run exhausts the memory (or fails in NumPy
+    with "Maximum allowed dimension exceeded") instead of saying what to change.
+    """
+    n_problems = profile_options.get(_N_SELECTED_PROBLEMS_KEY, 1)
+    needed = 16 * n_problems * n_solvers * n_runs * max_eval
+    limit = _physical_memory()
+    largest = 16 * (2 ** 62)
+    if needed > (largest if limit is None else min(limit, largest)):
+        gib = 1024.0 ** 3
+        memory = 'what an array can hold' if limit is None else f'the {limit / gib:.1f} GiB of memory of this machine'
+        raise ValueError(
+            f'The histories of this run do not fit in memory. With max_eval_factor = '
+            f'{profile_options[ProfileOption.MAX_EVAL_FACTOR]:g}, the problem {problem_name} (dimension {problem.n}) has a '
+            f'budget of {max_eval} evaluations, and the histories of {n_problems} problem(s), {n_solvers} solvers and '
+            f'{n_runs} run(s) with this budget take about {needed / gib:.3g} GiB, more than {memory}. Reduce the '
+            f'option max_eval_factor or n_runs, or select fewer or smaller problems.')
+
+
 def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_problem_names, profile_options, is_plot, path_hist_plots):
     """
     Solve a given problem.
@@ -2959,6 +3296,7 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
     n_runs = plan.n_runs
     max_eval = profile_options[ProfileOption.MAX_EVAL_FACTOR] * problem.n
     max_eval = int(np.ceil(max_eval))
+    _check_history_memory(problem, problem_name, n_solvers, n_runs, max_eval, profile_options)
     n_eval = np.zeros((n_solvers, n_runs), dtype=int)
     fun_history = np.full((n_solvers, n_runs, max_eval), np.nan)
     fun_out = np.full((n_solvers, n_runs), np.nan)
@@ -2992,6 +3330,10 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
     # ``_solve_one_problem`` above.
     solver_abnormal_terminations = np.full((n_solvers, n_runs), False)
     solver_output_fallbacks = np.full((n_solvers, n_runs), False)
+    # Among the abnormal terminations, the runs that ended because the package refused an
+    # evaluation at two times the budget; the report lists them apart from the failures of
+    # a solver.
+    solver_evaluation_limit_stops = np.full((n_solvers, n_runs), False)
     reference_history_failures = []
 
     # The number of real runs for each solver, which is determined by feature and solver_isrand.
@@ -3107,11 +3449,22 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                         # below (since ``x is featured_problem.x0`` here).
                         solver_abnormal_terminations[i_solver, i_run] = True
                         solver_output_fallbacks[i_solver, i_run] = True
+                        solver_evaluation_limit_stops[i_solver, i_run] = bool(
+                            getattr(featured_problem, '_evaluation_limit_reached', False))
                         if profile_options[ProfileOption.SOLVER_VERBOSE] >= 1:
-                            logger.warning(
-                                f'An error occurred while solving {problem_name} with {solver_log_names[i_solver]} '
-                                f'(run {i_run + 1}/{real_n_runs[i_solver]}): {_shorten_log_message(exc)}'
-                            )
+                            if solver_evaluation_limit_stops[i_solver, i_run]:
+                                # Not a failure of the solver, and not worth a warning for each run:
+                                # the library that is being solved gets one warning for all of them.
+                                logger.info(
+                                    f'{solver_log_names[i_solver]} did not stop within the budget on {problem_name} '
+                                    f'(run {i_run + 1}/{real_n_runs[i_solver]}): OptiProfiler ended the run after '
+                                    f'{2 * max_eval} evaluations, two times the budget of {max_eval}.'
+                                )
+                            else:
+                                logger.warning(
+                                    f'An error occurred while solving {problem_name} with {solver_log_names[i_solver]} '
+                                    f'(run {i_run + 1}/{real_n_runs[i_solver]}): {_shorten_log_message(exc)}'
+                                )
 
                     # Mirror MATLAB's ``if isempty(x)`` guard: when the
                     # solver did not raise but returned ``None`` or an
@@ -3179,24 +3532,23 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                             f"(run {i_run + 1:2d}/{real_n_runs[i_solver]:2d}) (in {computation_time[i_solver, i_run]:.2f} seconds)."
                         )
 
-                        if problem_type == 'u':
-                            logger.info(
-                                f"Output result for {problem_name:<{len_problem_names}} with {solver_log_names[i_solver]:<{len_solver_log_names}} "
-                                f"(run {i_run + 1:2d}/{real_n_runs[i_solver]:2d}): f = {fun_out[i_solver, i_run]:10.4e}."
-                            )
-                            logger.info(
-                                f"Best   result for {problem_name:<{len_problem_names}} with {solver_log_names[i_solver]:<{len_solver_log_names}} "
-                                f"(run {i_run + 1:2d}/{real_n_runs[i_solver]:2d}): f = {fun_min:10.4e}."
-                            )
-                        else:
-                            logger.info(
-                                f"Output result for {problem_name:<{len_problem_names}} with {solver_log_names[i_solver]:<{len_solver_log_names}} "
-                                f"(run {i_run + 1:2d}/{real_n_runs[i_solver]:2d}): f = {fun_out[i_solver, i_run]:10.4e}, maxcv = {maxcv_out[i_solver, i_run]:10.4e}."
-                            )
-                            logger.info(
-                                f"Best   result for {problem_name:<{len_problem_names}} with {solver_log_names[i_solver]:<{len_solver_log_names}} "
-                                f"(run {i_run + 1:2d}/{real_n_runs[i_solver]:2d}): f = {fun_min:10.4e}, maxcv = {maxcv_min:10.4e}."
-                            )
+                        # A run without a point of the solver (it raised an error, was ended at the
+                        # limit, or returned nothing) is recorded at the initial point: the log says
+                        # so instead of presenting that value as the output of the solver. A run
+                        # without any evaluation has no best value.
+                        run_label = (f"{problem_name:<{len_problem_names}} with {solver_log_names[i_solver]:<{len_solver_log_names}} "
+                                     f"(run {i_run + 1:2d}/{real_n_runs[i_solver]:2d})")
+                        output_values = f"f = {fun_out[i_solver, i_run]:10.4e}"
+                        best_values = f"f = {fun_min:10.4e}"
+                        if problem_type != 'u':
+                            output_values += f", maxcv = {maxcv_out[i_solver, i_run]:10.4e}"
+                            best_values += f", maxcv = {maxcv_min:10.4e}"
+                        if solver_output_fallbacks[i_solver, i_run]:
+                            output_values = f"none, the initial point is recorded instead: {output_values}"
+                        if fun_hist.size == 0:
+                            best_values = "none, no point was evaluated"
+                        logger.info(f"Output result for {run_label}: {output_values}.")
+                        logger.info(f"Best   result for {run_label}: {best_values}.")
                 except Exception as exc:
                     if profile_options[ProfileOption.SOLVER_VERBOSE] >= 1:
                         logger.warning(
@@ -3234,6 +3586,7 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                 maxcv_out[i_solver, j] = maxcv_out[i_solver, 0]
                 solver_abnormal_terminations[i_solver, j] = solver_abnormal_terminations[i_solver, 0]
                 solver_output_fallbacks[i_solver, j] = solver_output_fallbacks[i_solver, 0]
+                solver_evaluation_limit_stops[i_solver, j] = solver_evaluation_limit_stops[i_solver, 0]
 
     # Complete fun_inits / maxcv_inits when real_n_runs[i_solver] < n_runs
     # for *every* solver (which forces real_n_runs[i_solver] == 1 for all
@@ -3275,6 +3628,7 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
         'solvers_success': solvers_success,
         'solver_abnormal_termination': solver_abnormal_terminations,
         'solver_output_fallback': solver_output_fallbacks,
+        'solver_evaluation_limit_stop': solver_evaluation_limit_stops,
     }
     if profile_options.get('_eval_report_enabled', False):
         result['eval_report_metadata'] = {
@@ -3327,6 +3681,19 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                 logger.info(f'Error message: {shorten_log_message(exc)}')
     
     return result
+
+
+def _own_history_length(length, problem_dim, n_eval, max_eval_factor):
+    """The padded history length of one problem inside the array of its library.
+
+    It is ``ceil(max_eval_factor * dimension)``, the length of the history when the
+    problem is solved, with the factor of the run that produced the histories (a
+    load reads it from the archive), and never less than the evaluations recorded
+    nor more than the array.
+    """
+    budget = int(np.ceil(float(max_eval_factor) * problem_dim))
+    recorded = int(np.max(n_eval)) if np.size(n_eval) else 0
+    return int(min(length, max(budget, recorded, 1)))
 
 
 def _draw_problem_history_plot(problem_name, problem_type, problem_dim, solver_names, solvers_success,

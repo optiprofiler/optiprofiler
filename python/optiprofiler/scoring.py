@@ -125,7 +125,11 @@ def compute_merit_values(merit_fun, fun_values, maxcv_values, maxcv_init):
     # A callback may return an integer first and a fraction or infinity later.
     # Do not let np.vectorize infer an integer/bool dtype from the first result.
     vectorized_merit_fun = np.vectorize(merit_fun, otypes=[float])
-    merit_values = vectorized_merit_fun(fun_values, maxcv_values, maxcv_init_b)
+    try:
+        merit_values = vectorized_merit_fun(fun_values, maxcv_values, maxcv_init_b)
+    except (TypeError, ValueError) as exc:
+        _explain_merit_value(merit_fun, fun_values, maxcv_values, maxcv_init_b, exc)
+        raise
     # A custom merit callback must not turn an invalid raw evaluation into a
     # finite reference value. Preserve the callback's policy for +/-Inf.
     invalid = np.isnan(fun_values) | np.isnan(maxcv_values)
@@ -133,6 +137,27 @@ def compute_merit_values(merit_fun, fun_values, maxcv_values, maxcv_init):
         merit_values = np.where(invalid, np.inf, merit_values)
 
     return merit_values
+
+
+def _explain_merit_value(merit_fun, fun_values, maxcv_values, maxcv_init, cause):
+    """
+    Raise a TypeError that names the option if the merit function returns what is not a number.
+
+    NumPy reports such a value as a failed conversion ("could not convert string to float"),
+    which names neither the option nor the function. The function is evaluated once more, on
+    the first triple of the data, to see whether its value is the cause; an error that the
+    function itself raises is left as it is.
+    """
+    if np.size(fun_values) == 0:
+        return
+    sample = (np.ravel(fun_values)[0], np.ravel(maxcv_values)[0], np.ravel(maxcv_init)[0])
+    try:
+        value = merit_fun(*sample)
+    except Exception:
+        return
+    if isinstance(value, (bool, np.bool_)) or np.ndim(value) != 0 or np.asarray(value).dtype.kind not in 'iuf':
+        raise TypeError(f'Option merit_fun must return a real number; for fun_value = {sample[0]!r}, maxcv_value = '
+                        f'{sample[1]!r} and maxcv_init = {sample[2]!r} it returned {value!r}.') from cause
 
 
 def _default_merit(fun_value, maxcv_value, maxcv_init):
@@ -430,6 +455,104 @@ def process_results(results_plibs, profile_options):
     return (merit_histories_merged, merit_outs_merged, merit_inits_merged, merit_mins_merged, n_evals_merged, problem_names_merged, problem_dims_merged)
 
 
+# The weight function is integrated over each interval where a profile is
+# constant by the composite Simpson rule. The number of panels is doubled, from
+# _WEIGHT_PANELS up to _WEIGHT_MAX_PANELS, until the difference between two
+# successive results, divided by 15 (the usual estimate of the error of the
+# finer one), is below _WEIGHT_RTOL times the integral.
+_WEIGHT_PANELS = 16
+_WEIGHT_MAX_PANELS = 4096
+_WEIGHT_RTOL = 1e-10
+
+
+def _weights_at(kernel, nodes):
+    """
+    The values of the weight function of the user at the nodes, as floats of the shape of the nodes.
+
+    The function has to accept an array and return real numbers, one for each point or one for all
+    of them. Anything else (a text, None, complex numbers, an array of another shape) failed in
+    NumPy with an error that named neither the option nor what the function returned.
+    """
+    returned = kernel(nodes)
+    try:
+        values = np.asarray(returned)
+        if values.dtype.kind not in 'biuf':
+            raise TypeError('not real numbers')
+        return np.broadcast_to(np.asarray(values, dtype=float), nodes.shape)
+    except (TypeError, ValueError):
+        text = repr(returned)
+        text = text if len(text) <= 60 else text[:57] + '...'
+        raise TypeError('Option score_weight_fun must accept an array and return real numbers, one for each point '
+                        f'(or one for all); for an array of the shape {nodes.shape} it returned {text}.') from None
+
+
+def _reject_negative_weights(nodes, values):
+    """Raise a ValueError if the weight function took a value that is negative or not finite."""
+    negative = values < 0
+    if np.any(negative):
+        where = float(np.asarray(nodes, dtype=float)[negative].flat[0])
+        raise ValueError(f'The option score_weight_fun must return nonnegative values, but it returned {float(values[negative].flat[0])!r} at {where!r}.')
+    # NaN and infinity are not weights either: a profile integrated against them has no score.
+    # (An end of an interval that is itself infinite is not used and is not checked.)
+    invalid = ~np.isfinite(values) & np.isfinite(np.asarray(nodes, dtype=float))
+    if np.any(invalid):
+        where = float(np.asarray(nodes, dtype=float)[invalid].flat[0])
+        raise ValueError(f'The option score_weight_fun must return finite nonnegative values, but it returned {float(values[invalid].flat[0])!r} at {where!r}.')
+
+
+def _simpson(kernel, left, width, panels):
+    """Composite Simpson rule with `panels` panels on each interval [left, left + width]."""
+    fractions = np.linspace(0.0, 1.0, 2 * panels + 1)
+    nodes = left[:, np.newaxis] + width[:, np.newaxis] * fractions
+    values = _weights_at(kernel, nodes.ravel()).reshape(nodes.shape)
+    _reject_negative_weights(nodes, values)
+    simpson = np.ones(2 * panels + 1)
+    simpson[1:-1:2] = 4.0
+    simpson[2:-1:2] = 2.0
+    return width / (6.0 * panels) * (values @ simpson), values
+
+
+def _weight_integrals(kernel, left, width):
+    """Integrals of the weight function over the intervals [left, left + width].
+
+    Return None for a weight that takes one value at every node: the caller
+    then multiplies by that value, which is exact and is the arithmetic used
+    before weights were integrated. Any other weight is integrated by the
+    composite Simpson rule, refined until its estimated relative error is below
+    _WEIGHT_RTOL (see the constants above). A weight that is smooth on an
+    interval reaches this at once; the refinement stops at _WEIGHT_MAX_PANELS
+    panels, where a jump of the weight inside an interval leaves an error of at
+    most the jump times the length of a panel. Sampling the weight at the left
+    end only, as before, is exact for a constant weight alone: the error grows
+    with the length of the interval, and the last interval of a profile (from
+    the last solved problem to the end of the axis) is often the longest.
+    """
+    left = np.asarray(left, dtype=float)
+    width = np.asarray(width, dtype=float)
+    at_left = _weights_at(kernel, left)
+    _reject_negative_weights(left, at_left)
+    proper = np.isfinite(left) & np.isfinite(width) & (width > 0)
+    if not np.any(proper):
+        return None
+    panels = _WEIGHT_PANELS
+    result, values = _simpson(kernel, left[proper], width[proper], panels)
+    if np.all(values == values.flat[0]) and np.all(at_left == values.flat[0]):
+        return None
+    # Refine the intervals whose estimated error is still too large.
+    pending = np.flatnonzero(proper)
+    position = np.arange(pending.size)
+    while panels < _WEIGHT_MAX_PANELS and pending.size > 0:
+        panels *= 2
+        finer, _ = _simpson(kernel, left[pending], width[pending], panels)
+        unsettled = np.abs(finer - result[position]) / 15.0 > _WEIGHT_RTOL * np.abs(finer)
+        result[position] = finer
+        pending = pending[unsettled]
+        position = position[unsettled]
+    integrals = np.array(width * at_left, dtype=float)
+    integrals[proper] = result
+    return integrals
+
+
 def integrate(curve, profile_type, profile_options):
     """
     Compute the integral of the curve from different types of profiles.
@@ -474,15 +597,21 @@ def integrate(curve, profile_type, profile_options):
     integral = 0.0
 
     if profile_type in ('perf', 'data'):
-        # The curve is a right-continuous step function.
-        # Use rectangle rule (left endpoint): sum(dx * y[:-1] * kernel(x[:-1]))
+        # The curve is a right-continuous step function: on each interval it is
+        # constant, so its weighted integral there is that constant times the
+        # integral of the weight function over the interval.
         if len(x) < 2:
             return 0.0
         dx = np.diff(x)
         y_left = y[:-1]
         x_left = x[:-1]
         with np.errstate(invalid='ignore', divide='ignore', over='ignore'):
-            contribution = dx * y_left * kernel(x_left)
+            integrals = _weight_integrals(kernel, x_left, dx)
+            if integrals is None:
+                # A constant weight: the arithmetic of the unweighted integral.
+                contribution = dx * y_left * kernel(x_left)
+            else:
+                contribution = y_left * integrals
         integral = np.sum(contribution[np.isfinite(contribution)])
     elif profile_type == 'log_ratio':
         # We do not modify the integral of log_ratio even if a score_weight_fun is provided.

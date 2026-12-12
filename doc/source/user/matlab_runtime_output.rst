@@ -1,6 +1,17 @@
 MATLAB output robustness
 ------------------------
 
+.. note::
+
+   In short: an ordinary MATLAB session writes PDF and FIG files. If MATLAB
+   cannot draw or export a figure (for example without a Java Virtual Machine
+   on older releases, or when an export fails or does not finish within 300
+   seconds), OptiProfiler writes SVG charts and ``summary.html`` instead and
+   says so. On Linux with R2026a, keep ``TMPDIR`` short (at most 61 bytes, for
+   example ``/tmp``); a longer path also selects the SVG route. A
+   ``summary.pdf`` that OptiProfiler did not write is never replaced. The rest
+   of this section gives the details.
+
 Normal MATLAB sessions use native figures and PDF output. The ``-batch`` and
 ``-nodesktop`` flags do not disable the Java Virtual Machine (JVM).
 On macOS and Linux, OptiProfiler also supports saving without a JVM:
@@ -162,7 +173,11 @@ unfinished solver run or a guarantee against abrupt machine/disk failure.
 
 Library-selection failures stop with their original diagnostic instead of
 being treated as an empty or unfiltered selection. OptiProfiler restores the
-caller's warning settings on success and exceptions. It also restores the
+caller's warning settings on success and exceptions. ``test_log/log.txt`` is
+written with MATLAB's diary, so it records what the Command Window shows: a
+call inside ``evalc``, which turns the diary off, leaves it empty, and with
+``silent`` set to true it receives no progress information. OptiProfiler
+restores the
 caller's diary (its on/off state and ``DiaryFile``) after writing
 ``test_log/log.txt``, the ``groot`` axes font defaults it sets while drawing
 (a default the caller had not set is removed again), and the order of the

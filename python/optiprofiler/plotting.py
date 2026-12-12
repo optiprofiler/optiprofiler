@@ -5,6 +5,7 @@ import warnings
 import matplotlib
 import numpy as np
 from matplotlib.figure import Figure
+from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 from matplotlib.ticker import FixedLocator, NullLocator
 
@@ -14,12 +15,28 @@ from .plot_options import apply_plot_options
 
 _COMPACT_LEGEND_SOLVER_THRESHOLD = 10
 _COMPACT_LEGEND_MIN_ROWS_PER_COLUMN = 10
+# A legend inside a panel takes at most this share of the width of the panel. Its text is
+# reduced for that down to the font size below; names that are still too long are reduced
+# further, as far as needed for the legend to stay inside the panel.
+_LEGEND_MAX_WIDTH = 0.65
+_LEGEND_COMFORTABLE_FONTSIZE = 7.0
 _PROFILE_LABELSIZE = 12
+# A profile often runs along the frame: at 1 when a solver solves every problem within the plotted
+# range, at 0 when it solves none. Matplotlib draws the frame above lines, which hides such a curve
+# completely. The curves are drawn above the frame (2.5) and below the legend (5).
+_PROFILE_LINE_ZORDER = 2.6
+# Scale of an axis of logarithms of ratios when every ratio is 1 (the solvers tie on every problem
+# that they both solve), so that no ratio sets it.
+_TIE_SCALE = 1.0
 _PROFILE_TICK_LABELSIZE = 11
 _HISTORY_LABELSIZE = 12
 _HISTORY_TICK_LABELSIZE = 11
 _HISTORY_LEGEND_FONTSIZE = 10
 _HISTORY_YLABEL_PAD = 18
+# The longest first line that a y label of a history plot can have: of a constrained problem (three
+# panels in a row), and of an unconstrained one (one panel).
+_HISTORY_LONGEST_LABEL = 'Cumulative minimum of maximum constraint violations'
+_HISTORY_LONGEST_LABEL_UNCONSTRAINED = 'Cumulative minimum of function values'
 # A display limit, never an oracle/score/data limit. Squared deviations, run
 # means and axis margins retain ample float64 headroom below overflow.
 _HISTORY_DISPLAY_LIMIT = 1e100
@@ -77,6 +94,66 @@ def format_tolerance_label(template, tolerance_latex, usetex):
             pieces.append(char)
             i += 1
     return ''.join(pieces)
+
+
+# The defaults of the six label options, which LaTeX and Matplotlib are known to draw.
+_KNOWN_LABELS = frozenset({
+    'Performance ratio', 'Performance profiles ($\\mathrm{tol} = %s$)', 'Number of simplex gradients',
+    'Data profiles ($\\mathrm{tol} = %s$)', 'Problem', 'Log-ratio profiles ($\\mathrm{tol} = %s$)'})
+
+
+def check_texts_can_be_drawn(solver_names, profile_options):
+    """
+    Draw the texts that the user supplies for the figures once, before any solver runs.
+
+    The names of the solvers and the labels of the axes are written on the figures. A text that
+    the text backend cannot draw fails when the first figure is drawn, which is after all the
+    solvers have run: with LaTeX, a name with a character outside its fonts (a Chinese or a
+    Greek name); with either backend, a label whose formula does not close. Such a text is
+    refused here, with the name of its option.
+
+    With LaTeX each text costs a run of ``latex``, so only the texts that can fail are drawn:
+    a name is escaped and cannot fail unless it has a character that is not ASCII, and the
+    default labels are known. Without LaTeX every text is drawn; a missing glyph is then only a
+    warning of Matplotlib, as it is in the figures.
+    """
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    profile_context = set_profile_context(profile_options)
+    usetex = bool(profile_context.get('text.usetex', False))
+    _, tolerance_latex = format_float_scientific_latex(1e-1)
+    texts = []
+    for i, name in enumerate(solver_names):
+        if not usetex or not str(name).isascii():
+            texts.append((f'{ProfileOption.SOLVER_NAMES.value}[{i}]', str(name), format_profile_text(name, profile_context)))
+    for key in (ProfileOption.XLABEL_PERFORMANCE_PROFILE, ProfileOption.XLABEL_DATA_PROFILE, ProfileOption.XLABEL_LOG_RATIO_PROFILE,
+                ProfileOption.YLABEL_PERFORMANCE_PROFILE, ProfileOption.YLABEL_DATA_PROFILE, ProfileOption.YLABEL_LOG_RATIO_PROFILE):
+        label = profile_options.get(key)
+        if not label or (usetex and label in _KNOWN_LABELS):
+            continue
+        drawn = format_tolerance_label(label, tolerance_latex, usetex) if key.value.startswith('ylabel') else label
+        texts.append((key.value, label, drawn))
+    for option, given, drawn in texts:
+        figure = Figure(figsize=(1, 1))
+        FigureCanvasAgg(figure)
+        try:
+            with matplotlib.rc_context(profile_context), warnings.catch_warnings():
+                warnings.simplefilter('ignore')
+                figure.text(0.5, 0.5, drawn)
+                figure.canvas.draw()
+        except Exception as exc:
+            reason = ' '.join(str(exc).split())
+            if len(reason) > 160:
+                reason = reason[:157] + '...'
+            if usetex:
+                how = ('LaTeX, which writes the text of the figures because a latex executable was found, cannot '
+                       f"typeset it ({reason}). Give a text that LaTeX can typeset, or turn LaTeX off with "
+                       "plot_options={'rc': {'text.usetex': False}}.")
+            else:
+                how = f'Matplotlib cannot draw it ({reason}).'
+            raise ValueError(f'Option {option} = {given!r} cannot be written on the figures: {how}') from exc
+        finally:
+            figure.clear()
 
 
 def _tolerance_label(profile_options, key, tolerance_latex):
@@ -266,7 +343,8 @@ def _draw_performance_data_profiles(ax, x, y, solver_names, profile_options):
             line_style = line_styles[i_solver % len(line_styles)]
             line_width = line_widths[i_solver % len(line_widths)]
 
-            handles.extend(ax.plot(x_stairs, y_mean_stairs, label=solver_names[i_solver], color=color, linestyle=line_style, linewidth=line_width))
+            handles.extend(ax.plot(x_stairs, y_mean_stairs, label=solver_names[i_solver], color=color, linestyle=line_style, linewidth=line_width,
+                                   zorder=_PROFILE_LINE_ZORDER))
             if item['band_visible']:
                 ax.fill_between(x_stairs, y_lower_stairs, y_upper_stairs, color=color, alpha=0.2)
         
@@ -323,11 +401,26 @@ def prepare_log_ratio_plot_data(x, y, ratio_max, n_solvers_equal):
             'tie_pairs': int(np.count_nonzero(y == 0)),
             'failure_placeholder': 1.1 * ratio_max}
 
+def _log_ratio_label_fontsize(ax, name):
+    """
+    Font size, in points, of the name of a solver in a log-ratio profile.
+
+    It is 24 points, as large as the title of a panel, unless the name would then be wider than
+    about nine tenths of the panel: the width of the text is estimated as 0.6 times the font
+    size for each character, and the size is reduced accordingly, as far as needed for the name
+    to stay inside the panel (as the names of a legend are). A smallest size of 6 points let a
+    name of more than about 150 characters leave the panel, and the page grew with it.
+    """
+    panel_width = ax.bbox.width * 72.0 / ax.figure.dpi
+    n_characters = max(1, max(len(line) for line in str(name).split('\n')))
+    return float(min(24.0, max(1.0, 0.9 * panel_width / (0.6 * n_characters))))
+
+
 def _draw_log_ratio_profiles(ax, x, y, ratio_max, n_solvers_equal, solver_names, profile_options):
     profile_context = set_profile_context(profile_options)
     n_problems = x.shape[0]
     if not np.isfinite(ratio_max) or ratio_max <= 0:
-        ratio_max = np.finfo(float).eps
+        ratio_max = _TIE_SCALE
     presentation = prepare_log_ratio_plot_data(x, y, ratio_max, n_solvers_equal)
 
     with matplotlib.rc_context(profile_context):
@@ -345,8 +438,18 @@ def _draw_log_ratio_profiles(ax, x, y, ratio_max, n_solvers_equal, solver_names,
             warnings.filterwarnings('ignore', category=UserWarning)
             ax.set_xlim(0.5, n_problems + 0.5)
         ax.set_ylim(-1.1 * ratio_max, 1.1 * ratio_max)
-        ax.text((n_problems + 1) / 2, -ratio_max, solver_names[0], horizontalalignment='center', verticalalignment='bottom', fontsize=24)
-        ax.text((n_problems + 1) / 2, ratio_max, solver_names[1], horizontalalignment='center', verticalalignment='top', fontsize=24)
+        # The names of the two solvers mark the two halves of the panel: a bar that goes down
+        # is a problem on which the first solver needs less work, a bar that goes up one on
+        # which the second does. The bars are sorted, so the longest ones that go down are on
+        # the left and the longest ones that go up are on the right; the name of the first
+        # solver is therefore written in the lower right corner and that of the second in the
+        # upper left corner, where it covers the fewest bars. A light background keeps a name
+        # readable when bars do reach its corner, and a long name is written smaller.
+        label_box = dict(boxstyle='round,pad=0.15', facecolor='white', edgecolor='none', alpha=0.8)
+        ax.text(0.97, 0.04, solver_names[0], transform=ax.transAxes, horizontalalignment='right', verticalalignment='bottom',
+                fontsize=_log_ratio_label_fontsize(ax, solver_names[0]), bbox=label_box, zorder=_PROFILE_LINE_ZORDER)
+        ax.text(0.03, 0.96, solver_names[1], transform=ax.transAxes, horizontalalignment='left', verticalalignment='top',
+                fontsize=_log_ratio_label_fontsize(ax, solver_names[1]), bbox=label_box, zorder=_PROFILE_LINE_ZORDER)
         # Show ticks on both sides (left and right) and set direction to 'in'
         ax.yaxis.set_ticks_position('both')
         ax.tick_params(axis='y', which='both', direction='in', right=True, labelleft=True, labelright=False)
@@ -363,7 +466,12 @@ def _get_extended_performances_data_profile_axes(work, problem_dimensions, profi
         # We output the log2(x_perf) and log2(ratio_max_perf). This is because we want the x-axis is in log2 scale in the performance profile.
         x_perf[np.isfinite(x_perf)] = np.log2(x_perf[np.isfinite(x_perf)])
         if ratio_max_perf > np.finfo(float).eps:
-            ratio_max_perf = max(np.log2(ratio_max_perf), np.finfo(float).eps)
+            ratio_max_perf = np.log2(ratio_max_perf)
+            if ratio_max_perf <= np.finfo(float).eps:
+                # Every solver that solves a problem solves it with the least work: all the
+                # ratios are 1, and their logarithm gives the axis no width. The axis then
+                # spans one unit (the ratios from 1 to 2), not machine epsilon.
+                ratio_max_perf = _TIE_SCALE
     x_perf[np.isinf(x_perf)] = 1.1 * ratio_max_perf
     if profile_options[ProfileOption.SEMILOGX]:
         x_perf = np.vstack([np.zeros((1, n_solvers)), x_perf])
@@ -469,9 +577,12 @@ def _get_log_ratio_profile_axes(work, curves):
     )
     y_log_ratio[log_ratio_finite] = np.log2(work_flat[log_ratio_finite, 0]) - np.log2(work_flat[log_ratio_finite, 1])
 
-    ratio_max = np.nanmax(np.abs(y_log_ratio[log_ratio_finite]), initial=np.finfo(float).eps)
-    if ratio_max == 0 or not np.isfinite(ratio_max):
-        ratio_max = np.finfo(float).eps
+    ratio_max = np.nanmax(np.abs(y_log_ratio[log_ratio_finite]), initial=0.0)
+    if not ratio_max > np.finfo(float).eps or not np.isfinite(ratio_max):
+        # No problem is solved by both solvers, or the two tie on every such problem: no ratio
+        # sets the scale. The bars of the problems that one solver alone solves are then
+        # drawn on a scale of 1, not of machine epsilon.
+        ratio_max = _TIE_SCALE
     
     fail1 = ~np.isfinite(work_flat[:, 0]) | (work_flat[:, 0] <= 0)
     fail2 = ~np.isfinite(work_flat[:, 1]) | (work_flat[:, 1] <= 0)
@@ -719,21 +830,26 @@ def draw_hist(fun_histories, maxcv_histories, merit_histories, fun_init, maxcv_i
     default_height_px = default_height * dpi
     profile_context = set_profile_context(profile_options)
     
+    # All the labels of a page have one font size, the one with which the longest label that the
+    # page can have is not longer than a panel is high. (A size for each label, counted from its
+    # text with the LaTeX markup of the shift, drew the labels of the middle panels much smaller.)
+    longest_label = _HISTORY_LONGEST_LABEL_UNCONSTRAINED if ptype == 'u' else _HISTORY_LONGEST_LABEL
+    label_fontsize = min(10, 1.2 * default_height_px / len(longest_label), _HISTORY_LABELSIZE)
+
     def set_hist_ylabel(ax, base_label, y_shift, formatted_shift):
-        """Helper function to set ylabel with dynamic fontsize."""
+        """Label the y-axis; the note about a shift of the values is a second line of the label."""
         if y_shift > 0:
-            label = f"{base_label} shifted above by ${formatted_shift}$"
+            label = '\n'.join([base_label, f"shifted up by ${formatted_shift}$"])
         else:
             label = base_label
-        fontsize = min(10, 1.2 * default_height_px / len(f"{base_label} shifted above by ${formatted_shift}$"))
         with matplotlib.rc_context(profile_context):
-            ax.set_ylabel(label, fontsize=min(fontsize, _HISTORY_LABELSIZE), labelpad=_HISTORY_YLABEL_PAD)
+            ax.set_ylabel(label, fontsize=label_fontsize, labelpad=_HISTORY_YLABEL_PAD)
     
     # Draw and label function value histories.
     y_shift_fun = compute_y_shift(fun_histories, profile_options)
     draw_fun_maxcv_merit_hist(list_axs_summary[0], fun_histories, solver_names, is_cum, problem_n, y_shift_fun, n_eval, profile_options, show_xlabel)
     _, formatted_fun_shift = format_float_scientific_latex(y_shift_fun)
-    base_label_fun = "Cummin of function values" if is_cum else "Function values"
+    base_label_fun = "Cumulative minimum of function values" if is_cum else "Function values"
     set_hist_ylabel(list_axs_summary[0], base_label_fun, y_shift_fun, formatted_fun_shift)
     
     # Return early for unconstrained problems.
@@ -746,12 +862,12 @@ def draw_hist(fun_histories, maxcv_histories, merit_histories, fun_init, maxcv_i
     
     draw_fun_maxcv_merit_hist(list_axs_summary[1], maxcv_histories, solver_names, is_cum, problem_n, y_shift_maxcv, n_eval, profile_options, show_xlabel)
     _, formatted_maxcv_shift = format_float_scientific_latex(y_shift_maxcv)
-    base_label_maxcv = "Cummin of maximum constraint violations" if is_cum else "Maximum constraint violations"
+    base_label_maxcv = "Cumulative minimum of maximum constraint violations" if is_cum else "Maximum constraint violations"
     set_hist_ylabel(list_axs_summary[1], base_label_maxcv, y_shift_maxcv, formatted_maxcv_shift)
     
     draw_fun_maxcv_merit_hist(list_axs_summary[2], merit_histories, solver_names, is_cum, problem_n, y_shift_merit, n_eval, profile_options, show_xlabel)
     _, formatted_merit_shift = format_float_scientific_latex(y_shift_merit)
-    base_label_merit = "Cummin of merit function values" if is_cum else "Merit function values"
+    base_label_merit = "Cumulative minimum of merit function values" if is_cum else "Merit function values"
     set_hist_ylabel(list_axs_summary[2], base_label_merit, y_shift_merit, formatted_merit_shift)
 
 
@@ -1221,6 +1337,46 @@ def _choose_legend_location(ax, default_loc, handles=None):
     return min(targets, key=lambda loc: (scores[loc], loc != default_loc))
 
 
+class _PanelLegend(Legend):
+    """
+    A legend inside a panel that fits long solver names.
+
+    The size of the panel is known only when the figure is drawn (the layout of a
+    summary depends on all its panels), so the text is fitted at that moment. A
+    legend of ordinary names is left as it is.
+    """
+
+    def draw(self, renderer):
+        self._fit_to_panel(renderer)
+        return super().draw(renderer)
+
+    def _fit_to_panel(self, renderer):
+        panel = self.axes.get_window_extent(renderer)
+        # The legend is set off from the border of the panel on each side.
+        margin = 2.0 * self.borderaxespad * renderer.points_to_pixels(self._fontsize)
+        full_width, full_height = panel.width - margin, panel.height - margin
+        if full_width <= 0 or full_height <= 0 or not self.get_texts():
+            return
+        # The frame and the handles do not shrink with the text, so the size of the legend
+        # is not proportional to the font size: a few steps settle it.
+        for _ in range(12):
+            box = self.get_window_extent(renderer)
+            if box.width <= 0 or box.height <= 0:
+                return
+            size = max(text.get_fontsize() for text in self.get_texts())
+            width_limit = full_width
+            if size > _LEGEND_COMFORTABLE_FONTSIZE:
+                width_limit = min(width_limit, _LEGEND_MAX_WIDTH * panel.width)
+            scale = min(width_limit / box.width, full_height / box.height)
+            if scale >= 1.0:
+                return
+            new_size = size * max(scale, 0.5)
+            if size > _LEGEND_COMFORTABLE_FONTSIZE:
+                new_size = max(new_size, _LEGEND_COMFORTABLE_FONTSIZE)
+            for text in self.get_texts():
+                text.set_fontsize(min(text.get_fontsize(), new_size))
+
+
 def _place_solver_legend(ax, n_solvers, default_loc='lower right', handles=None, legend_options=None):
     if handles is None:
         handles, _ = ax.get_legend_handles_labels()
@@ -1244,4 +1400,11 @@ def _place_solver_legend(ax, n_solvers, default_loc='lower right', handles=None,
         for text, label in zip(legend.get_texts(), labels):
             text.set_text(label)
         legend.set_in_layout(True)
+        if n_solvers <= _COMPACT_LEGEND_SOLVER_THRESHOLD and not any(
+                key in (legend_options or {}) for key in ('fontsize', 'prop', 'bbox_to_anchor')):
+            # Long solver names: the legend stays inside its panel (see _PanelLegend) and
+            # therefore takes no part in the layout, which it used to squeeze. A font size or
+            # an anchor given through plot_options is the choice of the user and is kept.
+            legend.__class__ = _PanelLegend
+            legend.set_in_layout(False)
     return legend

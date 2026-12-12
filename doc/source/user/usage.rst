@@ -16,58 +16,80 @@ Example 1: first example to try out
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 (See also the file in the repository: ``matlab/examples/example1.m``)
 
-Let us first try to benchmark two callable optimization solvers **solver1** and **solver2** (e.g., **fminsearch** and **fminunc** in MATLAB Optimization Toolbox) on the default test suite.
-(Note that each **solver** must accept signatures mentioned in the `Cautions` part of the :ref:`benchmark <matbenchmark>` function according to the type of problems you want to solve.)
-
-To do this, run:
+Let us first try to benchmark two optimization solvers on the default test suite. A solver is a function handle
+that receives the problem and returns the point it found; for unconstrained problems it is called as
+``x = solver(fun, x0)``. The signatures for bound-constrained, linearly and nonlinearly constrained problems are
+listed in the help of :ref:`benchmark <matbenchmark>`. Here we use the two toy solvers ``solver1`` and ``solver2``
+that come with the package in ``matlab/examples`` (random searches, for demonstration only); any function with
+this signature works, for example ``@fminsearch`` from MATLAB or ``@fminunc`` from the Optimization Toolbox.
+After ``setup``, change to that folder (``setup`` prints its location) and run:
 
 .. code-block:: matlab
 
     scores = benchmark({@solver1, @solver2})
 
-This will benchmark the two solvers under the default test setting, which means ``'plain'`` feature (see :ref:`Feature <matfeature>`) and unconstrained problems from the default problem library whose dimension is smaller or equal to 2. It will also return the scores of the two solvers based on the profiles.
+This will benchmark the two solvers under the default test setting, which means ``'plain'`` feature (see
+:ref:`Feature <matfeature>`) and unconstrained problems from the default problem library (S2MPJ) whose dimension is
+smaller or equal to 2. It will also return the scores of the two solvers based on the profiles (between 0 and 1,
+where the best solver has 1; ``[solver_scores, profile_scores, curves] = benchmark(...)`` returns the scores of
+every profile and the curves as well). Drawing the figures takes most of the time; the whole example takes several
+minutes.
 
-There will be a new folder named ``out`` in the current working directory, which contains a subfolder named ``plain_<timestamp>`` with all the detailed results.
+There will be a new folder named ``out`` in the current working directory, which contains a subfolder with all the detailed results. The subfolder is named after the solvers, the problem selection, the feature and the time of the experiment, here ``solver1_solver2_u_1_2_plain_<timestamp>``:
 
-.. figure:: images/mat_subfolder_structure.png
-   :width: 80%
-   :align: center
-   :alt: Structure of the plain_<timestamp> subfolder
+.. code-block:: text
 
-   Figure 1: Screenshot of the subfolder containing detailed results of the benchmarking run.
+    out/
+        summary.pdf                   the summaries of the latest ten experiments in out, newest first
+        solver1_solver2_u_1_2_plain_<timestamp>/
+            README.txt                what each file and folder contains
+            summary_solver1_solver2_u_1_2_plain_<timestamp>.pdf
+            perf_hist.pdf, perf_out.pdf, data_hist.pdf, data_out.pdf,
+            log-ratio_hist.pdf, log-ratio_out.pdf
+                                      one page per tolerance for each kind of profile
+            detailed_profiles/        the same profiles, one PDF file per page
+            history_plots/            the histories of every problem (see below)
+            test_log/                 report.txt, log.txt, the saved data and options,
+                                      the profiles as MATLAB figures (profile_figs/*.fig),
+                                      and a copy of the calling script
 
-Additionally, a PDF file named ``summary.pdf`` is generated, summarizing all the performance profiles and data profiles.
-OptiProfiler never replaces a ``summary.pdf`` there without a matching record; see
-*MATLAB output robustness* below.
+The PDF file ``summary_<stamp>.pdf`` in the experiment folder summarizes all the performance profiles and data
+profiles. OptiProfiler never replaces a ``summary.pdf`` of ``out`` that it did not write; see *MATLAB output
+robustness* below.
 
 .. figure:: images/mat_summary_pdf.jpg
    :width: 90%
    :align: center
    :alt: Summary PDF preview
 
-   Figure 2: Screenshot of the summary PDF file summarizing all the performance profiles and data profiles.
+   Figure 1: The summary PDF file of this example, with the performance and data profiles of every tolerance.
 
 The subfolder ``test_log`` contains diagnostic files for the experiment. In
 particular, ``test_log/report.txt`` records selected problem names, timing
 information, and special cases detected while building the profiles: problems
 where ``merit_init = phi(x_0) = Inf`` (valid evaluations pass by convention,
 but undefined objective, constraint or merit values do not), solver runs that
-terminated abnormally, and solver outputs that
+terminated abnormally, solver runs stopped by OptiProfiler at two times the
+maximum number of evaluations, and solver outputs that
 were replaced by the initial point as an output-based penalty. A solver that
 raised an error or returned nothing has no output, so such a run never passes
 the output-based test, whatever the target; its history-based results stand, and
-a solver that returns the initial point itself is not such a run. The file
-``test_log/log.txt`` contains the messages printed during the run.
+a solver that returns the initial point itself is not such a run. The same holds
+for a solver that never stops by itself: the budget ``max_eval_factor * n`` does
+not end a run (later evaluations return the last value within the budget and
+are not recorded), and an error raised at twice the budget does. The file
+``test_log/log.txt`` contains the messages printed during the run, including
+those printed before the folder of the experiment was created (the checks of the
+options, the description of a loaded experiment).
 
 If history plots are enabled, each problem library has a subfolder under
 ``history_plots``. The top-level ``PROBLEM.pdf`` files keep the combined view
 with both raw and cumulative-minimum histories. The ``raw`` and ``cummin``
 subfolders contain the corresponding single-view PDFs. The merged
-``*_history_plots_summary.pdf`` file uses the top-level combined PDFs.
+``*_history_plots_summary.pdf`` file uses the top-level combined PDFs. How
+the plots show huge, infinite and undefined values is described in
+"History plots with extreme values" below.
 
-.. include:: history_display.rst
-
-.. include:: matlab_runtime_output.rst
 
 .. _example2:
 
@@ -75,17 +97,29 @@ Example 2: one step further by adding options
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 (See also the file in the repository: ``matlab/examples/example2.m``)
 
-You can also add options to the benchmark function. For example, if you want to benchmark three solvers **solver1**, **solver2**, and **solver3** on the test suite with the ``'noisy'`` feature and all the unconstrained and bound-constrained problems with dimension between 6 and 10 from the default problem set, you can run:
+You can also add options to the benchmark function. For example, to compare three solvers (the two toy solvers of
+:ref:`Example 1 <example1>` and MATLAB's ``fminsearch``) with the ``'noisy'`` feature on the unconstrained problems of
+dimension 2 to 5 of the default problem library, with three runs of each problem, you can run:
 
 .. code-block:: matlab
 
-    options.ptype = 'ub';
-    options.mindim = 6;
-    options.maxdim = 10;
+    options = struct();
+    options.ptype = 'u';
+    options.mindim = 2;
+    options.maxdim = 5;
     options.feature_name = 'noisy';
-    scores = benchmark({@solver1, @solver2, @solver3}, options)
+    options.n_runs = 3;
+    scores = benchmark({@solver1, @solver2, @fminsearch}, options)
 
-This will create the corresponding folders ``out/noisy_<timestamp>`` and files as in :ref:`Example 1 <example1>`. More details on the options can be found in the :ref:`benchmark <matbenchmark>` function documentation.
+The ``'noisy'`` feature adds random noise (Gaussian, of level 1e-3 by default; see ``noise_level``, ``noise_type``
+and ``distribution``) to the function values that the solvers receive, while the profiles are computed from the
+values without noise. Each problem is solved ``n_runs`` times with different noise (the default for ``'noisy'`` is
+5), and the profiles show the mean over the runs with a band. This will create the corresponding subfolder of
+``out``, whose name now ends with the stamp of the feature and the time
+(``solver1_solver2_fminsearch_u_2_5_noisy_0.001_mixed_gaussian_<timestamp>``), and files as in
+:ref:`Example 1 <example1>`. More details on the options can be found in the :ref:`benchmark <matbenchmark>`
+function documentation. Start each experiment from a new ``options`` struct, as here: a field left over from an
+earlier call is still an option of the next one.
 
 For the deterministic noisy variant from Moré and Wild's benchmarking model,
 set ``options.noise_mode = 'deterministic'``. If ``options.n_runs`` is not
@@ -95,15 +129,26 @@ case OptiProfiler uses five runs as usual.
 
 .. code-block:: matlab
 
+    options = struct();
+    options.ptype = 'u';
+    options.mindim = 2;
+    options.maxdim = 5;
     options.feature_name = 'noisy';
     options.noise_mode = 'deterministic';
     options.noise_map = 'chebyshev';
-    scores = benchmark({@solver1, @solver2, @solver3}, options)
+    scores = benchmark({@solver1, @solver2, @fminsearch}, options)
 
 By default, **n_jobs** is set conservatively to about half of the available
 workers instead of all workers. For the most reproducible timing experiments,
 set ``options.n_jobs`` explicitly, for example ``options.n_jobs = 1`` for
-sequential runs.
+sequential runs. With ``options.n_jobs = 1`` the Parallel Computing Toolbox is
+not used at all. Without the toolbox, or when it cannot be used (for example
+because no licence can be checked out), the problems are solved sequentially,
+with a warning. A MATLAB session in which the licence of the toolbox could
+not be checked out may crash or hang when MATLAB exits, after ``benchmark`` has
+written all its results; this happens without OptiProfiler too (seen with
+R2024b and, less often, R2026a). In batch jobs on such a machine, set
+``options.n_jobs = 1``.
 
 
 Example 3: useful option **load**
@@ -114,14 +159,20 @@ OptiProfiler provides a practically useful option named **load**. This option al
 
 .. code-block:: matlab
 
+    options = struct();
     options.load = 'latest';
-    options.solvers_to_load = [1, 3];
-    options.ptype = 'u';
-    options.mindim = 7;
-    options.maxdim = 9;
+    options.solvers_to_load = [1, 2];
+    options.mindim = 3;
+    options.maxdim = 4;
     scores = benchmark(options)
 
-This will directly draw the profiles for the **solver1** and **solver3** with the ``'noisy'`` feature and all the unconstrained problems with dimension between 7 and 9 selected from the previous run. The results will also be saved under the current directory with a new subfolder named ``noisy_<timestamp>`` with the new timestamp.
+This will directly draw the profiles of **solver1** and **solver2** (the solvers 1 and 2 of the saved experiment,
+in this order) with the ``'noisy'`` feature, for the problems of dimension 3 and 4 of the previous run, without
+running any solver. Instead of ``'latest'``, ``load`` also accepts the time stamp of an experiment, which is the
+name of the file ``test_log/time_stamp_<stamp>.txt`` in its folder. The results of a load are saved in a new
+subfolder of the current directory (``benchmark_id`` is ``'.'`` for a load), named in the same way with the new
+time stamp. By default a load draws the history plots of the selected problems again
+(``draw_hist_plots = 'sequential'``); set ``options.draw_hist_plots = 'none'`` to skip them.
 
 A load runs no solver, so it cannot be combined with ``problem``, which runs the solvers on one problem; the combination is rejected with ``MATLAB:benchmark:ProblemWithLoad`` before any solver runs or any experiment output is created.
 
@@ -130,6 +181,8 @@ The saved experiment is searched for in the current working directory joined wit
 
 Reusable features, replay, and retained results
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*This section is a reference for reusing features and saved settings; skip it on a first reading.*
 
 A ``Feature`` is a reusable specification, not an experiment or a random-stream
 checkpoint. Its effective stages contain only feature-local options. For example:
@@ -180,16 +233,20 @@ There are two different ways to use an existing experiment:
 * ``benchmark`` with ``load`` reanalyses saved numerical histories without
   executing solvers or loading the original provider problems. Current filters
   describe this selection; they are not a recovered original experiment plan.
-  MATLAB keeps its existing sorted-unique ``solvers_to_load`` selection rule.
+  The solvers are loaded in the order of ``solvers_to_load``, as in Python:
+  the scores, the curves and ``solver_names`` follow that order, and a repeated
+  index is an error. (Up to 2.0.2, MATLAB sorted the indices.)
 * ``loadBenchmarkOptions`` imports trusted native settings for a **new**
   benchmark. The caller supplies its solvers and output destination explicitly:
 
   .. code-block:: matlab
 
-      [options, receipt] = loadBenchmarkOptions('test_log/options_refined.mat');
+      % The options of the experiment of Example 2, run again with its solvers.
+      folder = 'out/solver1_solver2_fminsearch_u_2_5_noisy_0.001_mixed_gaussian_<timestamp>';
+      [options, receipt] = loadBenchmarkOptions(fullfile(folder, 'test_log', 'options_refined.mat'));
       options.benchmark_id = 'fresh-replay';
       options.savepath = pwd;
-      scores = benchmark({@solver1, @solver2}, options);
+      scores = benchmark({@solver1, @solver2, @fminsearch}, options);
 
 New ``options_refined-v2`` files retain the canonical native Feature and a
 separate ``n_runs``. The effective ``feature_specification`` is inspection-only
@@ -267,10 +324,12 @@ integer-class value must be exactly representable as double.
 ``perturbation_level`` is a nonnegative scalar: MATLAB has no coordinatewise
 vector amplitudes. Logical options accept ``true``/``false`` or numeric 0/1 and
 are stored as logical. Text choices such as ``mesh_type`` are lowercase and
-case-sensitive. Option names are case-insensitive; two spellings of one name
-(``noise_level`` and ``NOISE_LEVEL``) in one struct or name/value list are
-rejected (``MATLAB:Feature:DuplicateOption``) because the configuration would
-be ambiguous. Earlier versions accepted some values that could not describe a
+case-sensitive. In a ``Feature``, option names are case-insensitive; two
+spellings of one name (``noise_level`` and ``NOISE_LEVEL``) in one struct or
+name/value list are rejected (``MATLAB:Feature:DuplicateOption``) because the
+configuration would be ambiguous. The fields of the ``options`` struct of
+``benchmark`` are case-sensitive, as in Python: ``options.NOISE_LEVEL`` is
+rejected as an unknown option. Earlier versions accepted some values that could not describe a
 valid experiment: NaN or infinite magnitudes, any ``perturbation_level``
 (including negative, text or vector values), and integer or single classes that
 then computed in integer or single arithmetic. Saved Features are revalidated
@@ -318,12 +377,31 @@ If you want to benchmark a solver with one variable parameter, you can define fu
 .. code-block:: matlab
 
     solvers = cell(1, 3);
+    options = struct();
     options.solver_names = cell(1, 3);
     for i = 1:3
         solvers{i} = @(fun, x0) solver(fun, x0, i);
         options.solver_names{i} = ['solver' num2str(i)];
     end
     scores = benchmark(solvers, options)
+
+Here ``solver`` is, as in ``matlab/examples/example4.m``, a random search whose steps are scaled by ``para``
+(save it as ``solver.m``, or as a local function at the end of your script):
+
+.. code-block:: matlab
+
+    function x = solver(fun, x0, para)
+        n = length(x0);
+        rand_stream = RandStream('mt19937ar', 'Seed', 1);
+        xhist = NaN(n, 50 * n);
+        fhist = NaN(50 * n, 1);
+        for i = 1:50 * n
+            xhist(:, i) = x0 + rand_stream.randn(n, 1) * para * 0.1;
+            fhist(i) = fun(xhist(:, i));
+        end
+        [~, idx] = min(fhist);
+        x = xhist(:, idx);
+    end
 
 
 Example 5: customizing the test suite
@@ -335,6 +413,7 @@ For example, if you want to create a new feature that adds noise to the objectiv
 
 .. code-block:: matlab
 
+    options = struct();
     options.feature_name = 'custom';
     options.mod_fun = @(x, rand_stream, problem) problem.fun(x) + 1e-3 * rand_stream.randn(1);
     options.mod_x0 = @(rand_stream, problem) problem.x0 + 1e-3 * rand_stream.randn(problem.n, 1);
@@ -391,6 +470,7 @@ Then pass the wrappers to ``benchmark`` as ordinary solvers:
 
 .. code-block:: matlab
 
+    options = struct();
     options.ptype = 'n';
     options.problem_names = {'HS10', 'HS11', 'HS12'};
     options.plibs = {'s2mpj'};
@@ -401,3 +481,11 @@ Then pass the wrappers to ``benchmark`` as ordinary solvers:
     options.n_jobs = 1;
     options.solver_names = {'fmincon short', 'fmincon long'};
     scores = benchmark({@fmincon_short, @fmincon_long}, options)
+
+In a script file, the three functions above must come after these lines (MATLAB requires local functions at the
+end of a script), or each can be saved in its own file. ``fmincon`` needs the Optimization Toolbox;
+``matlab/examples/example6.m`` contains the complete example.
+
+.. include:: history_display.rst
+
+.. include:: matlab_runtime_output.rst

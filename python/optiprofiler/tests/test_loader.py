@@ -579,14 +579,16 @@ def test_load_prints_progress_information_only_when_not_silent(tmp_path, monkeyp
     capsys.readouterr()
     load = dict(saved, load='latest', silent=silent)
     benchmark(None, score_only=True, **load)
-    benchmark(None, score_only=True, problem_names=['NONE'], **load)
     benchmark(None, **load)
     progress = capsys.readouterr().out
+    # A load that selects no problem warns whatever `silent` says.
+    benchmark(None, score_only=True, problem_names=['NONE'], **load)
+    assert '[WARNING] No problem is selected to load' in ' '.join(capsys.readouterr().out.split())
     # A warning is printed whatever `silent` says, as in a benchmark run.
     benchmark(None, score_only=True, draw_hist_plots='sequential', **load)
     warning = ' '.join(capsys.readouterr().out.split())
     assert '[WARNING] Since the option "score_only" is true, the requested "draw_hist_plots" mode' in warning
-    messages = ('Loaded experiment successfully.', 'No problem is selected to load',
+    messages = ('Loaded experiment successfully.',
                 'Since the option "score_only" is true, we will not draw',
                 'Since the option "load" is provided')
     if silent:

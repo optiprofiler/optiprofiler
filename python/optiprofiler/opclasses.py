@@ -514,7 +514,7 @@ class _StageRuntime:
             # If the user specifies a custom modifier for the initial point, use it.
             if FeatureOption.MOD_X0 in self._options:
                 rng_custom = self.get_default_rng(seed)
-                return self._options[FeatureOption.MOD_X0](rng_custom, problem)
+                return _custom_point(self._options[FeatureOption.MOD_X0](rng_custom, problem), problem.n)
             # If the user does not specify a custom modifier for the initial point but specifies
             # a custom affine transformation, we need to apply the inverse of the affine
             # transformation to the initial point.
@@ -604,7 +604,8 @@ class _StageRuntime:
         if self._name == FeatureName.CUSTOM:
             if FeatureOption.MOD_AFFINE in self._options:
                 rng_custom = self.get_default_rng(seed)
-                A, b, inv = self._options[FeatureOption.MOD_AFFINE](rng_custom, problem)
+                A, b, inv = _custom_tuple('mod_affine', self._options[FeatureOption.MOD_AFFINE](rng_custom, problem),
+                                          ('A', 'b', 'inv'))
                 # The inverse is supplied by user code: validate the triple,
                 # including that A @ inv is an identity matrix.
                 A, b, inv = _checked_affine(A, b, inv, problem.n, supplied=True)
@@ -641,10 +642,18 @@ class _StageRuntime:
             # Orthogonal rotation does not change the singular values; n=1 has cond(A)=1.
             log_condition_number = np.sqrt(self._options[FeatureOption.CONDITION_FACTOR] * problem.n / 2)
             power = np.linspace(-log_condition_number/2, log_condition_number/2, problem.n)
-            A = np.diag(2**power) @ q.T
-            inv = q @ np.diag(2**(-power))
-            # Built here, so consistent by construction; a huge condition
-            # factor can still overflow or be singular to working precision.
+            with np.errstate(over='ignore', invalid='ignore'):
+                A = np.diag(2**power) @ q.T
+                inv = q @ np.diag(2**(-power))
+            # A huge condition factor overflows: name the option, which the check of the
+            # transformation below cannot do.
+            if not (np.all(np.isfinite(A)) and np.all(np.isfinite(inv))):
+                raise ValueError(f'Option `condition_factor` = {self._options[FeatureOption.CONDITION_FACTOR]:g} is too '
+                                 f'large for a problem of dimension {problem.n}: the entries of the transformation must be '
+                                 f'finite, but its condition number, 2**sqrt(condition_factor * n / 2) = '
+                                 f'2**{log_condition_number:g}, overflows.')
+            # Built here, so consistent by construction; a large condition
+            # factor can still be singular to working precision.
             A, b, inv = _checked_affine(A, b, inv, problem.n, supplied=False)
         return A, b, inv
 
@@ -695,7 +704,7 @@ class _StageRuntime:
             # If the user specifies a custom modifier for the bounds, use it.
             if FeatureOption.MOD_BOUNDS in self._options:
                 rng_custom = self.get_default_rng(seed)
-                return self._options[FeatureOption.MOD_BOUNDS](rng_custom, problem)
+                return _custom_tuple('mod_bounds', self._options[FeatureOption.MOD_BOUNDS](rng_custom, problem), ('xl', 'xu'))
             if FeatureOption.MOD_AFFINE not in self._options:
                 return problem.xl, problem.xu
             # If the user does not specify a custom modifier for the bounds but specifies a
@@ -746,7 +755,8 @@ class _StageRuntime:
             if FeatureOption.MOD_LINEAR_UB in self._options:
                 self._refuse_to_replace_bound_rows(seed, problem, 'mod_linear_ub', fixed=False)
                 rng_custom = self.get_default_rng(seed)
-                return self._options[FeatureOption.MOD_LINEAR_UB](rng_custom, problem)
+                return _custom_tuple('mod_linear_ub', self._options[FeatureOption.MOD_LINEAR_UB](rng_custom, problem),
+                                     ('aub', 'bub'))
             if FeatureOption.MOD_AFFINE not in self._options:
                 return problem.aub, problem.bub
             # If the user does not specify a custom modifier for the linear inequality
@@ -841,7 +851,8 @@ class _StageRuntime:
             if FeatureOption.MOD_LINEAR_EQ in self._options:
                 self._refuse_to_replace_bound_rows(seed, problem, 'mod_linear_eq', fixed=True)
                 rng_custom = self.get_default_rng(seed)
-                return self._options[FeatureOption.MOD_LINEAR_EQ](rng_custom, problem)
+                return _custom_tuple('mod_linear_eq', self._options[FeatureOption.MOD_LINEAR_EQ](rng_custom, problem),
+                                     ('aeq', 'beq'))
             if FeatureOption.MOD_AFFINE not in self._options:
                 return problem.aeq, problem.beq
             # If the user does not specify a custom modifier for the linear equality
@@ -1125,7 +1136,15 @@ class _StageRuntime:
         mesh_size = self._options[FeatureOption.MESH_SIZE]
         if self._options[FeatureOption.MESH_TYPE] == 'relative':
             mesh_size *= np.maximum(1, np.abs(x))
-        return mesh_size * np.round(x / mesh_size)
+        # A point half way between two mesh points goes to the one farther from zero, as
+        # MATLAB's round does. np.round would send it to the even multiple, and the same
+        # experiment then differed between the two languages.
+        scaled = x / mesh_size
+        whole = np.trunc(scaled)
+        with np.errstate(invalid='ignore'):
+            # An infinite coordinate has no fractional part to compare.
+            away = (np.abs(scaled - whole) >= 0.5) * np.sign(scaled)
+        return mesh_size * (whole + away)
 
     def _compute_noise(self, x, seed, n_eval, base_values, noise_size=None):
         if self._options[FeatureOption.NOISE_MODE] == 'deterministic':
@@ -1266,6 +1285,50 @@ def _rebuild_feature(version, route, declared_entries, effective_entries):
     object.__setattr__(feature, '_declared', Declaration(route, declared_entries))
     object.__setattr__(feature, '_stages', stages)
     return feature
+
+
+def _brief(value):
+    """A short description of what a function of the user returned, for an error message."""
+    if isinstance(value, np.ndarray):
+        return f'an array of the shape {value.shape}'
+    text = repr(value)
+    return text if len(text) <= 60 else text[:57] + '...'
+
+
+def _custom_tuple(option, value, names):
+    """
+    What a modifier of the custom feature returned, as the tuple that it must be.
+
+    The values are returned as they are. A result that is not such a tuple is an error that
+    names the option; the unpacking of Python would only say "cannot unpack ...".
+    """
+    try:
+        values = tuple(value)
+    except TypeError:
+        values = None
+    if values is None or len(values) != len(names):
+        raise TypeError(f'Option `{option}` of the custom feature must return the {len(names)} values '
+                        f'({", ".join(names)}); it returned {_brief(value)}.')
+    return values
+
+
+def _custom_point(value, n):
+    """
+    The initial point that `mod_x0` of the custom feature returned, which must have n real entries.
+
+    The value is returned as it is. A point of another size failed later, in a matrix product
+    that named neither the option nor the feature.
+    """
+    try:
+        entries = np.asarray(value)
+        valid = entries.dtype.kind in 'iuf' and entries.ndim <= 2 and entries.size == n
+    except Exception:
+        valid = False
+    if not valid:
+        raise ValueError(f'Option `mod_x0` of the custom feature must return the initial point of the modified '
+                         f'problem, a vector of {n} real numbers (the dimension of the problem); it returned '
+                         f'{_brief(value)}.')
+    return value
 
 
 class Feature:
@@ -1607,31 +1670,36 @@ def _restore_problem_reference(record):
 
 class ProblemReference:
     """
-    An author/provider reference consisting of raw objective and violation.
+    Reference value of a problem: an objective value and a constraint violation.
 
     The record holds ``fun``, ``maxcv``, ``kind`` and ``source``;
-    an optional ``x_ref`` witness may accompany them. Standard profiles use the effective
-    featured reference as their convergence target. If no reference survives
-    the features, they keep the V1 solver-history minimum.
+    an optional reference point ``x_ref`` may accompany them. Standard profiles
+    use the reference, as the features leave it, as their convergence target.
+    If no reference remains after the features, they use the default target:
+    the least merit value observed in the experiment (solver histories, initial
+    point and, with ``run_plain``, the plain run).
 
     Parameters
     ----------
     fun : float
-        Finite raw objective value, not a precomputed custom merit.
-    maxcv : float, optional
-        Finite nonnegative total constraint violation; default is zero.
+        Finite objective value, not a precomputed custom merit.
     kind : {'feasible', 'merit'}
         ``feasible`` supplies a feasible-objective target and requires
         ``maxcv=0``. ``merit`` may specify nonzero violation; the user is
         responsible for choosing a target appropriate to the current merit
         function. Neither kind asks the engine to prove optimality.
     source : str
-        Non-empty provenance of the fact (for example ``'author'`` or a
+        Non-empty provenance of the value (for example ``'author'`` or a
         citation). A reference without provenance is rejected.
-    x_ref : array_like, optional
+    mapping : str, optional
+        Accepted only for compatibility with earlier records (see Notes).
+        New records omit it.
+    maxcv : float, optional (keyword only)
+        Finite nonnegative total constraint violation; default is zero.
+    x_ref : array_like, optional (keyword only)
         Finite reference point in the original problem's coordinates. It is
-        source metadata: features never transport it or evaluate an oracle
-        merely to maintain it. It is not a featured initial point.
+        information about the source: features never transport it, and the
+        problem is never evaluated at it. It is not a featured initial point.
 
     Notes
     -----
@@ -3187,6 +3255,8 @@ class FeaturedProblem(Problem):
         self._real_n_eval_fun = 0
         self._real_n_eval_cub = 0
         self._real_n_eval_ceq = 0
+        # Whether an evaluation was refused at two times the maximum number of evaluations.
+        self._evaluation_limit_reached = False
 
         # Modify the problem according to the feature.
         self._x0 = self._runtime.modifier_x0(self._seed, self._problem)
@@ -3289,6 +3359,54 @@ class FeaturedProblem(Problem):
         self.__dict__.update(state)
         for name, value in slots.items():
             object.__setattr__(self, name, value)
+
+    @property
+    def problem(self):
+        """
+        The original (unmodified) optimization problem.
+
+        Returns
+        -------
+        `optiprofiler.opclasses.Problem`
+            The problem given at construction.
+        """
+        return self._problem
+
+    @property
+    def feature(self):
+        """
+        The feature applied to the optimization problem.
+
+        Returns
+        -------
+        `optiprofiler.opclasses.Feature`
+            The feature given at construction.
+        """
+        return self._feature
+
+    @property
+    def max_eval(self):
+        """
+        Maximum number of function evaluations.
+
+        Returns
+        -------
+        int
+            Maximum number of function evaluations.
+        """
+        return self._max_eval
+
+    @property
+    def seed(self):
+        """
+        Seed for the random number generator.
+
+        Returns
+        -------
+        int
+            Seed for the random number generator.
+        """
+        return self._seed
 
     @property
     def fun_init(self):
@@ -3398,6 +3516,19 @@ class FeaturedProblem(Problem):
         """
         return np.array(self._maxcv_hist)
 
+    def _solver_point(self, x, method):
+        """
+        The point at which a solver asks for `fun`, `cub` or `ceq`, as a vector of floats.
+
+        A point of another size failed in the product with the matrix of the change of variables
+        ("matmul: Input operand 1 has a mismatch in its core dimension 0 ..."), which told the
+        author of the solver nothing about the point. The messages are those of `Problem`.
+        """
+        x = _process_1d_array(x, f'The argument `x` for method `{method}` in problem must be a one-dimensional array.')
+        if x.size != self.n:
+            raise ValueError(f'The argument `x` for method `{method}` in problem must have size {self.n}.')
+        return x
+
     def fun(self, x):
         """
         Evaluate the objective function.
@@ -3424,6 +3555,8 @@ class FeaturedProblem(Problem):
             # If the maximum number of evaluations has been reached, return
             # the last evaluated objective function value.
             return self._last_fun
+
+        x = self._solver_point(x, 'fun')
 
         # Generate the affine transformation.
         A, b = self._runtime.modifier_affine(self._seed, self._problem)[:2]
@@ -3479,6 +3612,8 @@ class FeaturedProblem(Problem):
             # the last evaluated nonlinear inequality constraints.
             return self._last_cub
 
+        x = self._solver_point(x, 'cub')
+
         # Generate the affine transformation.
         A, b = self._runtime.modifier_affine(self._seed, self._problem)[:2]
 
@@ -3530,6 +3665,8 @@ class FeaturedProblem(Problem):
             # If the maximum number of evaluations has been reached, return
             # the last evaluated nonlinear equality constraints.
             return self._last_ceq
+
+        x = self._solver_point(x, 'ceq')
 
         # Generate the affine transformation.
         A, b = self._runtime.modifier_affine(self._seed, self._problem)[:2]
@@ -3820,6 +3957,8 @@ def _begin_featured_query(owner, channel):
         label = {'fun': 'objective function',
                  'cub': 'nonlinear inequality constraint',
                  'ceq': 'nonlinear equality constraint'}[channel]
+        # `benchmark` reports a run that ends this way apart from the failures of a solver.
+        owner._evaluation_limit_reached = True
         raise StopIteration(f'The number of the {label} evaluations has reached '
                             f'{2 * owner._max_eval} (two times the maximum function evaluations).')
     setattr(owner, real_count, getattr(owner, real_count) + 1)

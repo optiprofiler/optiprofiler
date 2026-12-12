@@ -9,6 +9,17 @@ define a selector and loader with stable MATLAB function names:
 * ``myproblems_select(options)`` returns the matching problem names;
 * ``myproblems_load(name)`` returns a :ref:`Problem <matproblem>`.
 
+The selector makes the selection: ``options`` is a struct with the fields
+``ptype``, ``mindim``, ``maxdim``, ``minb``, ``maxb``, ``minlcon``,
+``maxlcon``, ``minnlcon``, ``maxnlcon``, ``mincon`` and ``maxcon``, and the
+selector must return only the problems that satisfy them. OptiProfiler
+solves the problems that the selector returns without removing those that do
+not satisfy these options; it applies ``problem_names`` and ``excludelist``
+itself, to the names that the selector returns. When a library that is not
+bundled returns problems that do not satisfy the selection options given in the
+call, the run prints one warning that names them and the options they do not
+satisfy.
+
 A loader may attach a raw reference fact to the problem it returns
 through the optional ``reference`` field of the :ref:`Problem <matproblem>`
 input struct: a struct with the four required fields ``fun``, ``maxcv``, ``kind``
@@ -18,7 +29,7 @@ problem is built; validating it evaluates nothing, so it adds no callback call
 to the load, and no solver runs.  A malformed record, including one with a
 reference ``point`` or an unknown legacy mapping token,
 makes the load fail and is never repaired.  Problems without a reference load
-as before, with an unknown reference and the V1 empirical target. Explicit
+as before, with an unknown reference and the default empirical target. Explicit
 references use the current merit function; see :doc:`../reference_targets`.
 New records omit ``mapping``; known old tokens are compatibility inputs only.
 
