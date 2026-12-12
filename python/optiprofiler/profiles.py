@@ -28,7 +28,7 @@ from .opclasses import Feature, Problem, FeaturedProblem, _check_problem_constra
 from .plib_config import _resolve_plib_options
 from .problem_libraries import _copy_problem_library_options, _normalize_selected_problem_names, load_problem_library, resolve_problem_library
 from .problem_libraries import _initialize_problem_library_worker, _problem_library_worker_package
-from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix, write_printed_log_messages
+from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, log_path, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
 from .profile_utils import (check_validity_problem_options, check_validity_profile_options,
                             check_post_load_profile_options, get_default_problem_options,
@@ -1479,7 +1479,7 @@ def _benchmark(
             add_to_readme(path_readme_feature, 'test_log', 'Folder, containing log files and other useful experimental data.')
         except Exception as exc:
             if not profile_options[ProfileOption.SILENT]:
-                logger.warning(f'Fail to create the README.txt file in {path_stamp}.')
+                logger.warning(f'Fail to create the README.txt file in {log_path(path_stamp)}.')
                 logger.warning(f'Error message: {shorten_log_message(exc)}')
 
     # We try to copy the script or function that calls the benchmark function to the log directory.
@@ -1492,7 +1492,7 @@ def _benchmark(
                 add_to_readme(path_readme_log, os.path.basename(caller_path), 'File, the script or function that calls the benchmark function.')
                 if not profile_options[ProfileOption.SILENT]:
                     logger.info('The script or function that calls `benchmark` function is copied to:')
-                    logger.info(f'{path_log}')
+                    logger.info(log_path(path_log))
         except Exception as exc:
             if not profile_options[ProfileOption.SILENT]:
                 logger.warning('Failed to copy the script or function that calls `benchmark` function to the log directory.')
@@ -1557,7 +1557,7 @@ def _benchmark(
                     shutil.move(file, path_stamp / file.name)
                 shutil.rmtree(path_hist_plots)
                 if not profile_options[ProfileOption.SILENT]:
-                    logger.info(f'Detailed results stored in: {path_stamp}')
+                    logger.info(f'Detailed results stored in: {log_path(path_stamp)}')
             except:
                 pass
         
@@ -1896,7 +1896,7 @@ def _benchmark(
             # ERROR records are shortened to one line; keep the path, which
             # can be long, in a wrapped INFO record so the hint survives.
             logger.error('The merit function failed. Reload the saved results with a corrected merit_fun.')
-            logger.info(f'The solver results were saved in {path_log}.')
+            logger.info(f'The solver results were saved in {log_path(path_log)}.')
         raise merit_failure
 
     # Draw history plots sequentially if draw_hist_plots is set to 'sequential'.
@@ -1910,7 +1910,7 @@ def _benchmark(
             if not profile_options[ProfileOption.SILENT]:
                 logger.info(f'Sequentially drawing history plots for problems from the problem library "{plib}".')
                 logger.info('This may take a while if there are many problems solved from this problem library.')
-                logger.info(f'The history plots for each problem will be saved in: {path_hist_plots / plib}')
+                logger.info(f'The history plots for each problem will be saved in: {log_path(path_hist_plots / plib)}')
 
             # Create directory to store the history plots for each problem library.
             path_hist_plots_plib = path_hist_plots / plib if path_hist_plots is not None else None
@@ -2583,16 +2583,16 @@ def _build_profiles(
             if is_summary:
                 logger.info('')
                 logger.info('Summary PDF of the profiles is saved as:')
-                logger.info(f'{path_stamp / f"summary_{stamp}.pdf"}')
+                logger.info(log_path(path_stamp / f"summary_{stamp}.pdf"))
             logger.info('')
             logger.info('Single profiles are stored in:')
-            logger.info(f'{path_stamp / "detailed_profiles"}')
+            logger.info(log_path(path_stamp / "detailed_profiles"))
             logger.info('')
             logger.info('Report of the experiment is saved as:')
-            logger.info(f'{path_report}')
+            logger.info(log_path(path_report))
             logger.info('')
             logger.info('Check the README file for more information about the experiment and the results:')
-            logger.info(f'{path_readme_feature}')
+            logger.info(log_path(path_readme_feature))
             logger.info('')
             logger.info('=' * 70)
 

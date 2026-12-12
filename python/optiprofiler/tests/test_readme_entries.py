@@ -30,19 +30,22 @@ def library(tmp_path):
 
 
 def listed(readme):
-    """The names in the first column of a README table; a name that fills its column continues below."""
+    """The names in the first column of a README table.
+
+    A name that is longer than its column stands alone on a line, whole, and its type and
+    description follow on the next line.
+    """
     rows = readme.read_text().splitlines()
     header = next(index for index, row in enumerate(rows) if row.startswith('File/Folder Name'))
     type_column, description_column = rows[header].index('Type'), rows[header].index('Description')
     names = []
     # The table ends where the notes begin.
     end = rows.index('# Notes') if '# Notes' in rows else len(rows)
-    for row in rows[header + 2:end]:
+    for index in range(header + 2, end):
+        row = rows[index]
         name, kind = row[:type_column].strip(), row[type_column:description_column].strip()
         if kind in ('File', 'Folder'):
-            names.append(name)
-        elif name and not kind and names:
-            names[-1] += name
+            names.append(name if name else rows[index - 1].strip())
     return names
 
 
@@ -91,10 +94,18 @@ def test_notes_follow_the_table(tmp_path, monkeypatch, library):
         for readme in (folder / 'README.txt', folder / 'test_log' / 'README.txt'):
             table, notes = table_and_notes(readme)
             type_column, description_column = table[0].index('Type'), table[0].index('Description')
-            for row in table[2:]:
-                if row.strip():
-                    assert row[type_column:description_column].strip() in ('File', 'Folder', ''), row
-                    assert row[type_column - 2:type_column].strip() == '' and row[description_column - 2:description_column].strip() == '', row
+            for index, row in enumerate(table[2:], start=2):
+                if not row.strip():
+                    continue
+                # A name that is longer than its column stands alone on a line; the row below it
+                # has no name and gives its type.
+                below = table[index + 1] if index + 1 < len(table) else ''
+                if (len(row) > type_column - 2 and not below[:type_column].strip()
+                        and below[type_column:description_column].strip() in ('File', 'Folder')):
+                    assert ' ' not in row, row
+                    continue
+                assert row[type_column:description_column].strip() in ('File', 'Folder', ''), row
+                assert row[type_column - 2:type_column].strip() == '' and row[description_column - 2:description_column].strip() == '', row
             assert not any(remark in row for row in table)
         assert any(remark in row for row in table_and_notes(folder / 'test_log' / 'README.txt')[1])
         assert sorted(listed(folder / 'test_log' / 'README.txt')) == existing(folder / 'test_log')

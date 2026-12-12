@@ -59,7 +59,7 @@ def named_features(experiment):
     summary = next(experiment.glob('summary_*.pdf'))
     # Feature names have no spaces, so the spacing of the extracted text does not matter.
     title = ''.join(PdfReader(summary).pages[0].extract_text().split())
-    # The README is a table; a long file name wraps below the first column, beside the description.
+    # The README is a table; a long file name stands on a line of its own, above its description.
     rows = (experiment / 'README.txt').read_text().splitlines()
     column = next(row for row in rows if row.startswith('File/Folder Name')).index('Description')
     readme = ' '.join(' '.join(row[column:] for row in rows).split())

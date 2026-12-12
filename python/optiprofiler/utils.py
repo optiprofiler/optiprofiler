@@ -156,6 +156,17 @@ class ProblemError(Exception):
 
 
 DEFAULT_LOG_LINE_WIDTH = 104
+# A log message is wrapped at its spaces. The spaces of a path are replaced by this character
+# (of the private use area) while the message is wrapped, so that a path is never divided: a
+# path copied from the screen or from the log file must be the path. See `log_path`.
+_PATH_SPACE = '\ue000'
+
+
+def log_path(path: object) -> str:
+    """
+    The text of a path for a log message: a text that the wrapping of the log does not divide.
+    """
+    return str(path).replace(' ', _PATH_SPACE)
 
 
 class WrappedLogFormatter(logging.Formatter):
@@ -182,7 +193,7 @@ class WrappedLogFormatter(logging.Formatter):
             prefix = format_log_prefix(record.levelname)
             max_body_length = min(self._error_max_length, max(20, self._line_width - len(prefix)))
             message = shorten_log_message(message, max_body_length)
-            return prefix + message
+            return (prefix + message).replace(_PATH_SPACE, ' ')
         return format_log_message(record.levelname, message, self._line_width)
 
 
@@ -207,9 +218,11 @@ def wrap_log_message(message: object, width: int):
     message = normalize_log_message(message)
     if not message:
         return ['']
+    # A word that is longer than the line (a path, a file name, a URL) is not broken: it takes
+    # a line of its own, which is then longer than the others.
     wrapper = textwrap.TextWrapper(
         width=max(20, width),
-        break_long_words=True,
+        break_long_words=False,
         break_on_hyphens=False,
         replace_whitespace=True,
         drop_whitespace=True,
@@ -231,7 +244,7 @@ def format_log_message(level: str, message: object, line_width: int = DEFAULT_LO
     return '\n'.join(
         (prefix if i == 0 else continuation_prefix) + line
         for i, line in enumerate(wrapped)
-    )
+    ).replace(_PATH_SPACE, ' ')
 
 
 class _PrintedLogMessages:
