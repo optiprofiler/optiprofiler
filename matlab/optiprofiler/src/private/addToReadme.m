@@ -29,19 +29,14 @@ function addToReadme(path_readme, filename, description)
         % Wrap the description using textwrap
         wrapped_desc = textwrap({content_str}, desc_width);
         
-        % Manually wrap filename to ensure it breaks even without spaces
-        wrapped_filename = {};
+        % A name that is longer than its column is not divided (a name copied from the table must
+        % be the name of the file): it takes a line of its own, and its type and description
+        % follow on the next line.
         if length(filename) <= name_width
             wrapped_filename = {filename};
         else
-            current_str = filename;
-            while length(current_str) > name_width
-                wrapped_filename{end+1} = current_str(1:name_width);
-                current_str = current_str(name_width+1:end);
-            end
-            if ~isempty(current_str)
-                wrapped_filename{end+1} = current_str;
-            end
+            entry = sprintf('%s\n', filename);
+            wrapped_filename = {''};
         end
         
         n_lines = max(length(wrapped_filename), length(wrapped_desc));

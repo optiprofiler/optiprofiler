@@ -69,7 +69,7 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
     warning_cleanup = onCleanup(@() warning(warning_state));
     warning('off');
     if ~silent
-        printOptiProfilerMessage('INFO', sprintf("Loading data from the directory '%s'...", path_data));
+        printOptiProfilerMessage('INFO', sprintf("Loading data from the directory '%s'...", pathForLog(path_data)));
     end
     load(fullfile(path_data, 'data_for_loading.mat'), 'results_plibs');
     clear warning_cleanup;
@@ -237,7 +237,7 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
         fprintf('\n');
         printOptiProfilerMessage('INFO', 'Information about the loaded experiment:');
         printOptiProfilerMessage('INFO', sprintf('- Time stamp: %s', time_stamp));
-        printOptiProfilerMessage('INFO', sprintf('- Path: %s', path_experiment));
+        printOptiProfilerMessage('INFO', sprintf('- Path: %s', pathForLog(path_experiment)));
         printOptiProfilerMessage('INFO', sprintf('- Solvers: %s', strjoin(results_plibs{1}.solver_names, ', ')));
         printOptiProfilerMessage('INFO', sprintf('- Feature stamp: %s', results_plibs{1}.feature_stamp));
         printOptiProfilerMessage('INFO', sprintf('- Number of selected problems: %d', problem_nums));

@@ -3,7 +3,8 @@ function printOptiProfilerMessage(level, message)
 
     lines = formatOptiProfilerMessage(level, message);
     for i_line = 1:numel(lines)
-        fprintf('%s\n', lines{i_line});
+        % The spaces of a path were kept together while the message was wrapped (see pathForLog).
+        fprintf('%s\n', strrep(lines{i_line}, char(57344), ' '));
     end
 end
 
@@ -35,7 +36,12 @@ function lines = wrapTextForLog(message, width)
         chunk = remaining(1:width);
         break_idx = find(isspace(chunk), 1, 'last');
         if isempty(break_idx) || break_idx < 1
-            break_idx = width;
+            % A word that is longer than the line (a path, a file name, a URL) is not broken: it
+            % takes a line of its own, which is then longer than the others.
+            break_idx = find(isspace(remaining), 1, 'first');
+            if isempty(break_idx)
+                break;
+            end
         end
         lines{end + 1} = strtrim(remaining(1:break_idx)); %#ok<AGROW>
         remaining = strtrim(remaining(break_idx + 1:end));
