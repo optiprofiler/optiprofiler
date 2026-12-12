@@ -607,7 +607,7 @@ def _benchmark(
         uncertainty intervals. Default is 'minmax', meaning that the band
         goes from the pointwise minimum to the pointwise maximum of the
         curves of the runs; 'meanstd' gives the mean plus or minus one
-        standard deviation, clipped to [0, 1].
+        standard deviation (clipped to [0, 1] for the profiles).
     feature_stamp : str, optional
         The stamp of the feature with the given options. It is
         used to create the specific directory to store the results. Default
