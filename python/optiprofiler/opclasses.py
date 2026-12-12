@@ -3511,6 +3511,19 @@ class FeaturedProblem(Problem):
         """
         return np.array(self._maxcv_hist)
 
+    def _solver_point(self, x, method):
+        """
+        The point at which a solver asks for `fun`, `cub` or `ceq`, as a vector of floats.
+
+        A point of another size failed in the product with the matrix of the change of variables
+        ("matmul: Input operand 1 has a mismatch in its core dimension 0 ..."), which told the
+        author of the solver nothing about the point. The messages are those of `Problem`.
+        """
+        x = _process_1d_array(x, f'The argument `x` for method `{method}` in problem must be a one-dimensional array.')
+        if x.size != self.n:
+            raise ValueError(f'The argument `x` for method `{method}` in problem must have size {self.n}.')
+        return x
+
     def fun(self, x):
         """
         Evaluate the objective function.
@@ -3537,6 +3550,8 @@ class FeaturedProblem(Problem):
             # If the maximum number of evaluations has been reached, return
             # the last evaluated objective function value.
             return self._last_fun
+
+        x = self._solver_point(x, 'fun')
 
         # Generate the affine transformation.
         A, b = self._runtime.modifier_affine(self._seed, self._problem)[:2]
@@ -3592,6 +3607,8 @@ class FeaturedProblem(Problem):
             # the last evaluated nonlinear inequality constraints.
             return self._last_cub
 
+        x = self._solver_point(x, 'cub')
+
         # Generate the affine transformation.
         A, b = self._runtime.modifier_affine(self._seed, self._problem)[:2]
 
@@ -3643,6 +3660,8 @@ class FeaturedProblem(Problem):
             # If the maximum number of evaluations has been reached, return
             # the last evaluated nonlinear equality constraints.
             return self._last_ceq
+
+        x = self._solver_point(x, 'ceq')
 
         # Generate the affine transformation.
         A, b = self._runtime.modifier_affine(self._seed, self._problem)[:2]
