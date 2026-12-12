@@ -199,6 +199,30 @@ def test_a_solver_name_has_a_visible_character():
     assert check_validity_profile_options([stay, zero], dict(solver_names=[' a', 'b ']))['solver_names'] == [' a', 'b ']
 
 
+def test_histories_that_cannot_fit_in_memory_are_refused_before_solving(tmp_path, monkeypatch):
+    # 2e15 evaluations of two solvers: histories far larger than any memory.
+    with pytest.raises(ValueError, match='do not fit in memory.*max_eval_factor = 1e\\+15.*problem P .dimension 2.*Reduce') as caught:
+        run(tmp_path, max_eval_factor=1e15)
+    assert 'GiB of memory of this machine' in str(caught.value)
+    assert not CALLS
+    with pytest.raises(ValueError, match='do not fit in memory.*4 evaluations.*2 solvers and 1180591620717411303424 run'):
+        run(tmp_path, n_runs=2 ** 70)
+    assert not CALLS
+    # Where the memory of the machine is not known, what no array can hold is refused all the same.
+    monkeypatch.setattr(profiles, '_physical_memory', lambda: None)
+    with pytest.raises(ValueError, match='do not fit in memory.*more than what an array can hold'):
+        run(tmp_path, max_eval_factor=1e300)
+    assert not CALLS
+    # An ordinary run is not concerned.
+    assert run(tmp_path)[0].shape == (2,)
+    assert profiles._check_history_memory(Problem(lambda x: 0.0, [1.0]), 'Q', 2, 5, 500, {'max_eval_factor': 500}) is None
+
+
+def test_the_memory_of_the_machine_is_known_here():
+    memory = profiles._physical_memory()
+    assert memory is None or memory > 2 ** 20
+
+
 def test_plot_options_are_checked_for_what_fails_when_a_figure_is_drawn(monkeypatch):
     # Matplotlib 3.8 and later quote the name of the parameter; earlier versions do not.
     with pytest.raises(ValueError, match=r"Invalid native property in plot_options: '?no\.such\.key'? is not a valid"):

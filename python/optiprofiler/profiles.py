@@ -63,6 +63,8 @@ def _shorten_log_message(message: object, max_length: int = 180) -> str:
 
 
 _SOLVER_LOG_NAMES_KEY = '_solver_log_names'
+# Number of problems selected from the library that is being solved (set for the workers).
+_N_SELECTED_PROBLEMS_KEY = '_n_selected_problems'
 
 
 def _report_export(report, export, *args, **kwargs):
@@ -2718,6 +2720,7 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
     len_problem_names = max(len(name) for name in problem_names)
     max_eval_factor = profile_options[ProfileOption.MAX_EVAL_FACTOR]
     profile_options_log, solver_aliases_used = _with_solver_log_names(profile_options, len_problem_names)
+    profile_options_log[_N_SELECTED_PROBLEMS_KEY] = n_problems
     if _report is not None:
         profile_options_log['_eval_report_enabled'] = True
     if not profile_options[ProfileOption.SILENT]:
@@ -3070,6 +3073,56 @@ def _export_problem_history_plots(problem_name, problem_type, problem_dim, solve
         )
 
 
+def _physical_memory():
+    """Number of bytes of physical memory of this machine, or None if it cannot be determined."""
+    try:
+        return int(os.sysconf('SC_PAGE_SIZE')) * int(os.sysconf('SC_PHYS_PAGES'))
+    except (AttributeError, ValueError, OSError):
+        pass
+    try:
+        import ctypes
+
+        class _MemoryStatus(ctypes.Structure):
+            _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong)] + [
+                (name, ctypes.c_ulonglong) for name in (
+                    'ullTotalPhys', 'ullAvailPhys', 'ullTotalPageFile', 'ullAvailPageFile',
+                    'ullTotalVirtual', 'ullAvailVirtual', 'ullAvailExtendedVirtual')]
+
+        status = _MemoryStatus()
+        status.dwLength = ctypes.sizeof(_MemoryStatus)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return int(status.ullTotalPhys)
+    except Exception:
+        pass
+    return None
+
+
+def _check_history_memory(problem, problem_name, n_solvers, n_runs, max_eval, profile_options):
+    """
+    Refuse a run whose histories cannot be held in memory, before anything is allocated.
+
+    The objective values and the constraint violations of every evaluation within the budget
+    are kept: two arrays of ``n_solvers * n_runs * max_eval`` numbers for a problem, and after
+    the runs the same for all the problems of the library together, padded to the largest
+    budget. A very large ``max_eval_factor`` or ``n_runs`` therefore needs more memory than
+    the machine has; without this check such a run exhausts the memory (or fails in NumPy
+    with "Maximum allowed dimension exceeded") instead of saying what to change.
+    """
+    n_problems = profile_options.get(_N_SELECTED_PROBLEMS_KEY, 1)
+    needed = 16 * n_problems * n_solvers * n_runs * max_eval
+    limit = _physical_memory()
+    largest = 16 * (2 ** 62)
+    if needed > (largest if limit is None else min(limit, largest)):
+        gib = 1024.0 ** 3
+        memory = 'what an array can hold' if limit is None else f'the {limit / gib:.1f} GiB of memory of this machine'
+        raise ValueError(
+            f'The histories of this run do not fit in memory. With max_eval_factor = '
+            f'{profile_options[ProfileOption.MAX_EVAL_FACTOR]:g}, the problem {problem_name} (dimension {problem.n}) has a '
+            f'budget of {max_eval} evaluations, and the histories of {n_problems} problem(s), {n_solvers} solvers and '
+            f'{n_runs} run(s) with this budget take about {needed / gib:.3g} GiB, more than {memory}. Reduce the '
+            f'option max_eval_factor or n_runs, or select fewer or smaller problems.')
+
+
 def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_problem_names, profile_options, is_plot, path_hist_plots):
     """
     Solve a given problem.
@@ -3091,6 +3144,7 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
     n_runs = plan.n_runs
     max_eval = profile_options[ProfileOption.MAX_EVAL_FACTOR] * problem.n
     max_eval = int(np.ceil(max_eval))
+    _check_history_memory(problem, problem_name, n_solvers, n_runs, max_eval, profile_options)
     n_eval = np.zeros((n_solvers, n_runs), dtype=int)
     fun_history = np.full((n_solvers, n_runs, max_eval), np.nan)
     fun_out = np.full((n_solvers, n_runs), np.nan)
