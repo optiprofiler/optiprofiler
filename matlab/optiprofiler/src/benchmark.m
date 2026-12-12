@@ -288,7 +288,8 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         `0, 1, 2, 4, ...`. Default is true.
 %       - silent: whether to suppress the information about the progress.
 %         With true, no progress information is printed, also when loading
-%         saved results, and `solver_verbose` is 0. Default is false.
+%         saved results, and `solver_verbose` is 0; test_log/log.txt, which
+%         records what is printed, receives none either. Default is false.
 %       - solver_isrand: whether each solver is randomized. Default is false
 %         for every solver. If one of them is true and `n_runs` is not given,
 %         5 runs are used.
