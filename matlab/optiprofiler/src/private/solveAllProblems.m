@@ -94,7 +94,11 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
     capture_presentation = ~isempty(eval_report);
     if ~profile_options.(ProfileOptionKey.SILENT.value)
         fprintf('\n');
-        printOptiProfilerMessage('INFO', sprintf('There are %d problems from "%s" to test.', n_problems, plib));
+        if n_problems == 1
+            printOptiProfilerMessage('INFO', sprintf('There is 1 problem from "%s" to test.', plib));
+        else
+            printOptiProfilerMessage('INFO', sprintf('There are %d problems from "%s" to test.', n_problems, plib));
+        end
         printSolverLogAliases(profile_options.(ProfileOptionKey.SOLVER_NAMES.value), profile_options_log.solver_log_names);
         fprintf('\n');
     end

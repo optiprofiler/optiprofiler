@@ -29,7 +29,8 @@ function [raw, formatted] = formatFloatScientificLatex(x, digits)
         raw = formatted;
     elseif coefficient == 1
         formatted = sprintf('10^{%d}', exponent);
-        raw = sprintf('%g', x);
+        % The same text for every power of ten, as in Python: '1e-1', ..., '1e-5', not '0.1', ..., '1e-05'.
+        raw = sprintf('1e%d', exponent);
     else
         raw = sprintf('%se%d', formattedCoefficient, exponent);
         formatted = sprintf('%s \\times 10^{%d}', formattedCoefficient, exponent);
