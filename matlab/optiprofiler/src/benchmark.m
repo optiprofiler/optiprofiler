@@ -9,9 +9,9 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %   SOLVER_SCORES = BENCHMARK(SOLVERS) creates performance profiles, data
 %   profiles, and log-ratio profiles for the given SOLVERS on the default
 %   unconstrained problem set, returning SOLVER_SCORES based on the profiles.
-%   SOLVERS is a cell array of function handles. We require SOLVERS to accept
-%   specified inputs and return specified outputs. Details can be found in the
-%   following 'Cautions' part.
+%   SOLVERS is a cell array of at least two function handles. We require
+%   SOLVERS to accept specified inputs and return specified outputs. Details
+%   can be found in the following 'Cautions' part.
 %
 %   SOLVER_SCORES = BENCHMARK(SOLVERS, OPTIONS) creates profiles for the given
 %   SOLVERS with options specified in the struct OPTIONS. See 'Options' part
@@ -103,27 +103,33 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - draw_hist_plots: whether or how to draw the history plots of all the
 %         problems. It can be either 'none', 'sequential', or 'parallel'. If it
 %         is 'none', we will not draw the history plots. If it is 'parallel',
-%         we will draw the history plots in the same time when solvers are
+%         we will draw the history plots at the same time as the solvers are
 %         solving the problems. If it is 'sequential', we will draw the history
 %         plots after all the problems are solved. For each problem, the
 %         original combined history plot is saved as `PROBLEM.pdf`; raw-only
 %         and cumulative-minimum-only plots are saved under the `raw` and
-%         `cummin` subfolders. Default is 'parallel' (as in Python).
+%         `cummin` subfolders. Default is 'parallel' (as in Python). A load
+%         solves nothing and draws the history plots after loading
+%         ('sequential' unless 'none' is given); with `score_only` no history
+%         plot is drawn.
 %       - errorbar_type: the type of the uncertainty interval that can be
 %         either 'minmax' or 'meanstd'. When `n_runs` is greater than 1, we run
 %         several times of the experiments and get average curves and
-%         uncertainty intervals. Default is 'minmax', meaning that we takes the
-%         pointwise minimum and maximum of the curves.
+%         uncertainty intervals. Default is 'minmax', meaning that the band
+%         goes from the pointwise minimum to the pointwise maximum of the
+%         curves of the runs; 'meanstd' gives the mean plus or minus one
+%         standard deviation (clipped to [0, 1] for the profiles).
 %       - feature_stamp: the stamp of the feature with the given options. It is
 %         used to create the specific directory to store the results. Default
-%         depends on features.
+%         is generated from the feature and its options, for example
+%         'noisy_0.001_mixed_gaussian' for the default 'noisy' feature.
 %       - hist_aggregation: the aggregation method we use to reduce the number
 %         of points in the history plots. It can be 'min', 'mean', or 'max'.
 %         Default is 'min'.
 %       - line_colors: the colors of the lines in the plots. It can be a cell
 %         array of short names of colors ('r', 'g', 'b', 'c', 'm', 'y', 'k') or
 %         a matrix with each row being a RGB triplet. Default line colors are
-%         those in the palettename named "gem" (see MATLAB documentation for
+%         those of the palette named "gem" (see MATLAB documentation for
 %         'colororder'). Note that if the number of solvers is greater than the
 %         number of colors, we will cycle through the colors.
 %       - line_styles: the styles of the lines in the plots. It can be a cell
@@ -147,7 +153,16 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         is issued when that name differs from the saved feature.
 %       - max_eval_factor: the factor multiplied to each problem's dimension to
 %         get the maximum number of evaluations for each problem. Default is
-%         500.
+%         500. Only the evaluations within this budget are recorded and used
+%         by the profiles. Reaching the budget does not stop a solver: a
+%         further evaluation returns the last value obtained within the
+%         budget. A solver that still evaluates after two times the budget is
+%         stopped by an error raised from the objective or constraint
+%         function. Unless the solver handles that error and returns a point,
+%         the run then has no output: its history stands, the initial point is
+%         recorded in place of the output, and the run never passes the
+%         output-based test. test_log/report.txt lists the runs stopped in
+%         this way apart from the runs in which the solver failed by itself.
 %       - max_tol_order: the maximum order of the tolerance. In any profile
 %         (performance profiles, data profiles, and log-ratio profiles), we
 %         need to set a group of 'tolerances' to define the convergence test of
@@ -188,11 +203,24 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - n_jobs: the number of parallel jobs to run the test. Default is a
 %         conservative number of workers, chosen as about half of the
 %         available workers (at least 2 when more than one worker is
-%         available).
+%         available). With `n_jobs` equal to 1 the problems are solved
+%         sequentially and the Parallel Computing Toolbox is not used. When
+%         the toolbox is not installed, or cannot be used (for example
+%         because no licence can be checked out), the problems are solved
+%         sequentially as well, with a warning.
 %       - normalized_scores: whether to normalize the scores of the solvers by
 %         the maximum score of the solvers. Default is true.
 %       - project_x0: whether to project the initial point to the feasible set.
-%         Default is false.
+%         Default is false. The projection is exact for bound constraints.
+%         Otherwise it is computed numerically (here by lsqr, lsqlin or
+%         fmincon, in the Python version by SciPy), to the accuracy of the
+%         routine used: for linear constraints the projected points of the
+%         two versions agree to about 1e-13, for nonlinear constraints only to
+%         about 1e-9 to 1e-8, and the runs that start from them can differ
+%         between the two versions accordingly. lsqlin and fmincon belong to
+%         the Optimization Toolbox: where they cannot be used (the toolbox is
+%         missing or its licence unavailable), the solvers start from the
+%         initial points of the problems, and a warning names the problems.
 %       - run_plain: whether to run an extra experiment with the 'plain'
 %         feature. Default is false.
 %       - savepath: the path to store the results. Default is 'pwd', the
@@ -244,23 +272,38 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         without drawing the profiles and saving the data. Default is false.
 %       - score_weight_fun: the weight function to calculate the scores of the
 %         solvers in the performance and data profiles. It should be a function
-%         handle representing a nonnegative function in R^+. Default is 1.
+%         handle representing a nonnegative function in R^+. The score of a
+%         profile is the integral of the profile times this function over the
+%         plotted range of the x-axis, in the plotted coordinate (the
+%         logarithmic one with `semilogx`). The function is evaluated at many
+%         points at once and must accept an array; a negative value is an
+%         error. A constant weight is integrated exactly. Any other weight is
+%         integrated on each interval where the profile is constant by a
+%         composite Simpson rule, refined until its estimated relative error
+%         is below 1e-10, with at most 4096 panels per interval (a jump of the
+%         weight inside an interval then leaves an error of at most the jump
+%         times the length of a panel). Default is 1.
 %       - seed: the seed of the random number generator. Default is 0.
 %       - semilogx: whether to use the semilogx scale during plotting profiles
 %         (performance profiles and data profiles). For data profiles, the
 %         plotted coordinate is `log2(1 + n_eval / (n + 1))` but tick labels
 %         are displayed in the original `n_eval / (n + 1)` units, typically
 %         `0, 1, 2, 4, ...`. Default is true.
-%       - silent: whether to show the information of the progress. With true,
-%         no progress information is printed, also when loading saved results,
-%         and `solver_verbose` is 0. Default is false.
-%       - solver_isrand: whether the solvers are randomized or not. Default is
-%         a logical array of the same length as the number of solvers, where
-%         the value is true if the solver is randomized, and false otherwise.
-%         Note that if `n_runs` is not specified, we will set it 5 for the
-%         randomized solvers.
-%       - solver_names: the names of the solvers. Default is the names of the
-%         function handles in `solvers`.
+%       - silent: whether to suppress the information about the progress.
+%         With true, no progress information is printed, also when loading
+%         saved results, and `solver_verbose` is 0; test_log/log.txt, which
+%         records what is printed, receives none either. Default is false.
+%       - solver_isrand: whether each solver is randomized. Default is false
+%         for every solver. If one of them is true and `n_runs` is not given,
+%         5 runs are used.
+%       - solver_names: the names of the solvers, all different. Default is the
+%         names of the function handles in `solvers`. With `load`, the names of
+%         the loaded experiment are the default, and other names given here
+%         rename the solvers in the whole new experiment (folder name, figures,
+%         report.txt and the saved data, so that a later load of the new
+%         experiment shows them too); the names under which the solvers were
+%         run are then listed in report.txt as source solver names and kept in
+%         the saved data as `source_solver_names`.
 %       - solver_verbose: the level of the verbosity of the solvers. `0` means
 %         no verbosity, `1` means some verbosity, and `2` means full verbosity.
 %         With `silent` true the level is 0, so nothing of a solver is printed,
@@ -270,7 +313,8 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - solvers_to_load: the indices of the solvers to load when the `load`
 %         option is provided. It can be a vector of different integers selected
 %         from 1 to the total number of solvers of the loading experiment. At
-%         least two indices should be provided. Default is all the solvers.
+%         least two indices should be provided. The solvers are loaded in the
+%         order given. Default is all the solvers.
 %       - summarize_data_profiles: whether to add all the data profiles to the
 %         summary PDF. Default is true.
 %       - summarize_log_ratio_profiles: whether to add all the log-ratio
@@ -385,13 +429,15 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - unrelaxable_nonlinear_constraints: whether the nonlinear constraints
 %         are unrelaxable or not in the 'unrelaxable_constraints' feature.
 %         Default is false.
-%       - mesh_size: the size of the mesh in the 'quantized' feature. Default
-%         is 1e-3.
+%       - mesh_size: the size of the mesh in the 'quantized' feature. Each
+%         coordinate of a point is moved to the nearest multiple of the mesh
+%         size; a coordinate half way between two of them goes to the one
+%         farther from zero, as in Python. Default is 1e-3.
 %       - mesh_type: the type of the mesh in the 'quantized' feature. It should
 %         be either 'absolute' or 'relative'. Default is 'absolute'.
 %       - ground_truth: whether the featured problem is the ground truth or not
 %         in the 'quantized' feature. Default is true.
-%       - mod_x0: the modifier function to modify the inital guess in the 
+%       - mod_x0: the modifier function to modify the initial guess in the 
 %         'custom' feature. It should be a function handle as follows:
 %         ``(random_stream, problem) -> modified_x0``,
 %         where `problem` is an instance of the class Problem, and
@@ -526,34 +572,35 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         (bound constrained), 'l' (linearly constrained), and 'n' (nonlinearly
 %         constrained), such as 'b', 'ul', 'ubn'. Default is 'u'.
 %       - mindim: the minimum dimension of the problems to be selected. It must
-%         be a finite integer greater or equal to 1. Default is 1.
+%         be a finite integer greater than or equal to 1. Default is 1.
 %       - maxdim: the maximum dimension of the problems to be selected. It must
-%         be an integer greater or equal to 1, or Inf. Inf means no upper
+%         be an integer greater than or equal to 1, or Inf. Inf means no upper
 %         dimension limit. Default is mindim + 1.
 %       - minb: the minimum number of bound constraints of the problems to be
-%         selected. It must be a finite integer greater or equal to 0. Default
-%         is 0.
+%         selected. It must be a finite integer greater than or equal to 0.
+%         Default is 0.
 %       - maxb: the maximum number of bound constraints of the problems to be
-%         selected. It must be an integer greater or equal to 0, or Inf. Inf
-%         means no upper bound-constraint limit. Default is minb + 10.
+%         selected. It must be an integer greater than or equal to 0, or Inf.
+%         Inf means no upper bound-constraint limit. Default is minb + 10.
 %       - minlcon: the minimum number of linear constraints of the problems to
-%         be selected. It must be a finite integer greater or equal to 0.
+%         be selected. It must be a finite integer greater than or equal to 0.
 %         Default is 0.
 %       - maxlcon: the maximum number of linear constraints of the problems to
-%         be selected. It must be an integer greater or equal to 0, or Inf. Inf
-%         means no upper linear-constraint limit. Default is minlcon + 10.
+%         be selected. It must be an integer greater than or equal to 0, or Inf.
+%         Inf means no upper linear-constraint limit. Default is minlcon + 10.
 %       - minnlcon: the minimum number of nonlinear constraints of the problems
-%         to be selected. It must be a finite integer greater or equal to 0.
-%         Default is 0.
+%         to be selected. It must be a finite integer greater than or equal to
+%         0. Default is 0.
 %       - maxnlcon: the maximum number of nonlinear constraints of the problems
-%         to be selected. It must be an integer greater or equal to 0, or Inf.
-%         Inf means no upper nonlinear-constraint limit. Default is minnlcon + 10.
+%         to be selected. It must be an integer greater than or equal to 0, or
+%         Inf. Inf means no upper nonlinear-constraint limit. Default is
+%         minnlcon + 10.
 %       - mincon: the minimum number of linear and nonlinear constraints of the
-%         problems to be selected. It must be a finite integer greater or equal
-%         to 0. Default is min(minlcon, minnlcon).
+%         problems to be selected. It must be a finite integer greater than or
+%         equal to 0. Default is min(minlcon, minnlcon).
 %       - maxcon: the maximum number of linear and nonlinear constraints of the
-%         problems to be selected. It must be an integer greater or equal to 0,
-%         or Inf. Inf means no upper constraint limit. Default is
+%         problems to be selected. It must be an integer greater than or equal
+%         to 0, or Inf. Inf means no upper constraint limit. Default is
 %         max(maxlcon, maxnlcon).
 %       - excludelist: the list of problems to be excluded. It should be a
 %         cell array of strings or chars, or a string array. Default is not
@@ -595,18 +642,27 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %      select data from the specified experiment for plotting the profiles.
 %      Available options are:
 %
-%      - Options for profiles and plots: `benchmark_id`, `solver_names`,
-%        `feature_stamp`, `errorbar_type`, `savepath`, `max_tol_order`,
-%        `merit_fun`, `run_plain`, `score_only`,
+%      - Options for profiles and plots: `n_jobs`, `benchmark_id`,
+%        `solver_names`, `feature_stamp`, `errorbar_type`,
+%        `hist_aggregation`, `savepath`, `max_tol_order`, `merit_fun`,
+%        `run_plain`, `score_only`, `draw_hist_plots`,
 %        `summarize_performance_profiles`, `summarize_data_profiles`,
 %        `summarize_log_ratio_profiles`, `summarize_output_based_profiles`,
 %        `silent`, `semilogx`, `normalized_scores`, `score_weight_fun`,
 %        `score_fun`, `solvers_to_load`, `line_colors`, `line_styles`,
-%        `line_widths`, `bar_colors`.
-%      - Options for features: none.
+%        `line_widths`, `bar_colors`, `plot_options` and the six options for
+%        the axis labels.
+%      - Options for features: none (`feature_name` only names the feature).
 %      - Options for problems: `plibs`, `ptype`, `mindim`, `maxdim`, `minb`,
 %        `maxb`, `minlcon`, `maxlcon`, `minnlcon`, `maxnlcon`, `mincon`,
-%        `maxcon`, `excludelist`.
+%        `maxcon`, `problem_names`, `excludelist`. They select among the
+%        saved problems.
+%
+%      A load runs no solver. Solvers given together with `load`, the options
+%      of a feature, `n_runs`, `seed`, `solver_isrand`, `project_x0`,
+%      `max_eval_factor` and `solver_verbose` cannot be applied: a warning
+%      names those that are given, and the results are those of the loaded
+%      experiment.
 %
 %   5. More information about OptiProfiler can be found on our website:
 %
@@ -688,7 +744,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
     patchesGuard = applyMatlabPatches();  %#ok<NASGU>
     % Restore the caller's diary, the root defaults set below and the path
     % entries of the problem libraries resolved here, on return and on error.
-    sessionGuard = sessionStateGuard();  %#ok<NASGU>
+    [sessionGuard, early_log] = sessionStateGuard();  %#ok<ASGLU>
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Process the input arguments. %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -737,6 +793,9 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             if isfield(options, 'problem')
                 problem = options.problem;
                 options = rmfield(options, 'problem');
+                if ~(isa(problem, 'Problem') && isscalar(problem))
+                    error("MATLAB:benchmark:problemNotProblem", "The option `problem` must be a Problem object, not a value of class %s and size %s.", class(problem), mat2str(size(problem)));
+                end
             end
             % If the `load` field is provided, we will not use `solvers`.
             if isfield(options, ProfileOptionKey.LOAD.value) && ~isempty(options.(ProfileOptionKey.LOAD.value))
@@ -854,6 +913,12 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
     feature_name = feature.name;
     problem_options = checkValidityProblemOptions(problem_options, profile_options);
     profile_options = checkValidityProfileOptions(solvers, profile_options);
+    if exist('problem', 'var') && ~isempty(fieldnames(problem_options)) ...
+            && ~(isfield(profile_options, ProfileOptionKey.SILENT.value) && profile_options.(ProfileOptionKey.SILENT.value))
+        % The options that select problems from libraries have nothing to select from: say so
+        % instead of accepting them silently.
+        warning("MATLAB:benchmark:OptionsNotAppliedWithProblem", "The solvers are run on the problem given by the option `problem` only, so the following options, which select problems from libraries, are not applied: %s.", strjoin(reshape(fieldnames(problem_options), 1, []), ', '));
+    end
 
     % Whether to load the existing results.
     is_load = isfield(profile_options, ProfileOptionKey.LOAD.value) && ~isempty(profile_options.(ProfileOptionKey.LOAD.value));
@@ -911,12 +976,40 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         elseif ~isempty(archived_names) && ~any(ismember({char(feature.name), char(feature.declared_name)}, archived_names))
             warning("MATLAB:benchmark:feature_nameDiffersFromLoaded", 'The feature_name "%s" given to load differs from the feature of the loaded experiment, "%s". The summary title, the README and the log name "%s"; the results are those of the loaded experiment.', feature_name, archived_name, feature_name);
         end
+        % A load runs no solver. The options that only steer the runs (the options of the feature,
+        % the budget, the seed, ...) cannot be applied: say so instead of accepting them silently.
+        % (Solvers given together with `load` have their own warning above.)
+        if exist('options_user', 'var')
+            run_only = [cellfun(@(x) x.value, num2cell(enumeration('FeatureOptionKey')), 'UniformOutput', false); ...
+                {ProfileOptionKey.N_RUNS.value; ProfileOptionKey.SEED.value; ProfileOptionKey.SOLVER_ISRAND.value; ...
+                ProfileOptionKey.PROJECT_X0.value; ProfileOptionKey.MAX_EVAL_FACTOR.value; ProfileOptionKey.SOLVER_VERBOSE.value}];
+            given = fieldnames(options_user);
+            unused = given(ismember(lower(given), run_only));
+            if ~isempty(unused)
+                warning("MATLAB:benchmark:OptionsNotAppliedByLoad", "A load runs no solver, so the following options are not applied: %s. The results are those of the loaded experiment.", strjoin(unused, ', '));
+            end
+        end
+        if isfield(profile_options, ProfileOptionKey.RUN_PLAIN.value) && profile_options.(ProfileOptionKey.RUN_PLAIN.value) ...
+                && ~any(cellfun(@(x) isfield(x, 'results_plib_plain') && ~isempty(x.results_plib_plain), results_plibs))
+            warning("MATLAB:benchmark:NoPlainRunInLoadedExperiment", "The option `run_plain` is true, but the loaded experiment has no run with the ""plain"" feature; the profiles use the loaded histories only.");
+        end
     end
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Get default options %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+    % The selection options of this call itself: a library that is not bundled is told when a
+    % problem that it selected does not satisfy them (the defaults are not held against it).
+    explicit_selection = struct();
+    selection_keys = {ProblemOptionKey.PTYPE.value, ProblemOptionKey.MINDIM.value, ProblemOptionKey.MAXDIM.value, ...
+        ProblemOptionKey.MINB.value, ProblemOptionKey.MAXB.value, ProblemOptionKey.MINLCON.value, ProblemOptionKey.MAXLCON.value, ...
+        ProblemOptionKey.MINNLCON.value, ProblemOptionKey.MAXNLCON.value, ProblemOptionKey.MINCON.value, ProblemOptionKey.MAXCON.value};
+    for i_key = 1:numel(selection_keys)
+        if isfield(problem_options, selection_keys{i_key})
+            explicit_selection.(selection_keys{i_key}) = problem_options.(selection_keys{i_key});
+        end
+    end
     % Set default values for the unspecified options.
     problem_options = getDefaultProblemOptions(problem_options);
     [profile_options, full_feature_stamp] = getDefaultProfileOptions(solvers, feature, profile_options);
@@ -1015,6 +1108,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
 
     % Reserve output exclusively, including when replotting a saved experiment.
     if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
+        path_out_existed = isfolder(path_out);
         [stamp, time_stamp] = reserveExperimentDirectory(path_out, solver_names, problem_options, feature_stamp, time_stamp);
     else
         stamp = createStamp(solver_names, problem_options, feature_stamp, time_stamp, path_out);
@@ -1053,8 +1147,11 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
 
     if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value) && ~exist('problem', 'var')
         path_figs = fullfile(path_log, 'profile_figs');
-        mkdir(path_figs);
-        addToReadme(path_readme_log, 'profile_figs', 'Folder, containing all the FIG files of the profiles.');
+        if native_graphics
+            % Without native graphics no FIG file can be written: the folder would stay empty.
+            mkdir(path_figs);
+            addToReadme(path_readme_log, 'profile_figs', 'Folder, containing all the FIG files of the profiles.');
+        end
     end
 
     if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
@@ -1066,7 +1163,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                     options_refined = optiprofiler_internal.refinedFeatureOptions( ...
                         feature, primary_plan, problem_options, profile_options, feature_context, exist('problem', 'var'));
                     save(fullfile(path_log, 'options_refined.mat'), 'options_refined');
-                    addToReadme(path_readme_log, 'options_refined.mat', 'Versioned native effective settings; use loadBenchmarkOptions for trusted fresh replay.');
+                    addToReadme(path_readme_log, 'options_refined.mat', 'File, versioned native effective settings; use loadBenchmarkOptions for trusted fresh replay.');
                 end
                 % A replot cannot reconstruct unretained old feature/experiment
                 % settings. options_user above records this load invocation;
@@ -1082,7 +1179,8 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         % The diary is process-global and holds log.txt open on Windows.
         % sessionGuard closes it on errors too, so completed archives can be
         % removed even when scoring, report writing, or figure export fails.
-        diary(log_file);
+        % The log file starts with what was printed before it existed (see sessionStateGuard).
+        startExperimentLog(log_file, early_log);
         addToReadme(path_readme_log, 'log.txt', 'File, the log file of the current experiment, recording printed information from MATLAB command window.');
     end
 
@@ -1092,13 +1190,18 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         try
             initReadme(path_readme_feature);
             if ~isempty(path_hist_plots)
-                addToReadme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder.');
-                addToReadme(path_readme_feature, 'history_plots_summary.pdf', 'File, the summary PDF of combined history plots for all problems.');
+                % The summary PDFs are inside this folder, one per problem library; no file of that kind is written beside it.
+                if native_graphics
+                    addToReadme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder. For each problem library, LIBRARY_history_plots_summary.pdf in this folder is the summary PDF of its combined history plots.');
+                else
+                    % The portable route writes one SVG chart for each plot and no summary PDF.
+                    addToReadme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem as SVG charts; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder.');
+                end
             end
             addToReadme(path_readme_feature, 'test_log', 'Folder, containing log files and other useful experimental data.');
         catch ME
             if ~profile_options.(ProfileOptionKey.SILENT.value)
-                printOptiProfilerMessage('INFO', sprintf("Failed to create the README.txt file for folder '%s'.", path_stamp));
+                printOptiProfilerMessage('INFO', sprintf("Failed to create the README.txt file for folder '%s'.", pathForLog(path_stamp)));
                 printOptiProfilerMessage('INFO', sprintf('Error message: %s', shortenMessageForLog(ME.message)));
             end
         end
@@ -1116,7 +1219,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 copyfile(calling_script.file, path_log);
                 if ~profile_options.(ProfileOptionKey.SILENT.value)
                     fprintf('\n');
-                    printOptiProfilerMessage('INFO', sprintf('The script or function that calls `benchmark` function is copied to: %s', path_log));
+                    printOptiProfilerMessage('INFO', sprintf('The script or function that calls `benchmark` function is copied to: %s', pathForLog(path_log)));
                 end
                 [~, script_name, script_ext] = fileparts(calling_script.file);
                 addToReadme(path_readme_log, [script_name, script_ext], 'File, the script or function that calls `benchmark` function.');
@@ -1160,7 +1263,11 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         end
 
         try
-            addToReadme(path_readme_feature, 'detailed_profiles', 'Folder, containing all the high-quality single profiles.');
+            if native_graphics
+                addToReadme(path_readme_feature, 'detailed_profiles', 'Folder, containing all the high-quality single profiles.');
+            else
+                addToReadme(path_readme_feature, 'detailed_profiles', 'Folder, containing all the single profiles as SVG charts.');
+            end
         catch
         end
 
@@ -1190,7 +1297,12 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             printSolverLogAliases(solver_names, profile_options_problem.solver_log_names);
         end
         if ~isempty(eval_report), eval_report.startNumerical(); end
-        result = solveOneProblem(solvers, problem, feature, problem.name, length(problem.name), profile_options_problem, true, path_hist_plots, ~isempty(eval_report), primary_plan);
+        [result, projection_failure] = solveOneProblem(solvers, problem, feature, problem.name, length(problem.name), profile_options_problem, true, path_hist_plots, ~isempty(eval_report), primary_plan);
+        if ~isempty(projection_failure)
+            % Not suppressed by `silent`: the solvers did not start where the call asked them to start.
+            printOptiProfilerMessage('WARNING', sprintf(['The initial point of the problem could not be projected onto the feasible region (option project_x0), ', ...
+                'so the solvers started from the initial point of the problem: %s'], projection_failure));
+        end
         if profile_options.(ProfileOptionKey.SILENT.value) && ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
             appendReferenceHistoryDiagnostics(path_log, result, 'user', 'primary');
         end
@@ -1215,7 +1327,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 rmdir(path_hist_plots, 's');
                 if ~profile_options.(ProfileOptionKey.SILENT.value)
                     fprintf('\n');
-                    printOptiProfilerMessage('INFO', sprintf('Detailed results stored in: %s', path_stamp));
+                    printOptiProfilerMessage('INFO', sprintf('Detailed results stored in: %s', pathForLog(path_stamp)));
                 end
             catch
             end
@@ -1329,6 +1441,8 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         % We will solve all the problems from all the problem libraries that user specified in the `problem_options`.
         plibs = problem_options.(ProblemOptionKey.PLIBS.value);
         results_plibs = cell(1, numel(plibs));
+        % The number of problems that the libraries select; an experiment without any is not kept.
+        total_selected = 0;
         if ~isempty(eval_report), eval_report.startNumerical(); end
         for i_plib = 1:numel(plibs)
             plib = plibs{i_plib};
@@ -1361,13 +1475,30 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
 
             % Solve all the problems from the current problem library with the specified options and
             % get the computation results.
-            results_plib = solveAllProblems(solvers, library, feature, problem_options, profile_options, true, path_hist_plots_plib, eval_report, 'primary', primary_plan, feature_context);
+            [results_plib, n_selected] = solveAllProblems(solvers, library, feature, problem_options, profile_options, true, path_hist_plots_plib, eval_report, 'primary', primary_plan, feature_context, explicit_selection);
+            total_selected = total_selected + n_selected;
 
             % If there are no problems selected or solved, skip the rest of the code, print a message,
             % and continue to the next library.
             if isempty(fieldnames(results_plib))
                 results_plibs{i_plib} = {};
                 continue;
+            end
+
+            % A solver that does not stop within the budget is ended at two times the budget. Say
+            % once what that means, instead of a warning for each such run.
+            if isfield(results_plib, 'solver_evaluation_limit_stops') && any(results_plib.solver_evaluation_limit_stops(:)) ...
+                    && ~profile_options.(ProfileOptionKey.SILENT.value)
+                if profile_options.(ProfileOptionKey.SCORE_ONLY.value)
+                    where_listed = '.';
+                else
+                    where_listed = '; the runs are listed in report.txt.';
+                end
+                printOptiProfilerMessage('WARNING', sprintf(['%d of the %d solver runs on the problems of "%s" did not stop within the budget of ', ...
+                    'max_eval_factor * n = %g * n evaluations and were ended by OptiProfiler at two times the budget. Their histories are kept; ', ...
+                    'such a run has no output, so it never passes the output-based test. To avoid this, let the solvers use at most the budget%s'], ...
+                    nnz(results_plib.solver_evaluation_limit_stops), numel(results_plib.solver_evaluation_limit_stops), plib, ...
+                    profile_options.(ProfileOptionKey.MAX_EVAL_FACTOR.value), where_listed));
             end
 
             % Compute merit values.
@@ -1452,13 +1583,29 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         results_plibs = results_plibs(~cellfun('isempty', results_plibs));
         % If results_plibs is empty, we will directly return.
         if isempty(results_plibs)
-            if ~profile_options.(ProfileOptionKey.SILENT.value)
-                fprintf('\n');
-                printOptiProfilerMessage('INFO', 'No problems are selected or solved from any problem library.');
+            % There is nothing to draw or to score, and the scores returned are zeros. Say so also
+            % when `silent` is true: this is a warning, not progress information.
+            if total_selected == 0
+                warning("MATLAB:benchmark:NoProblemSelected", "No problem is selected from any problem library by the given options, so no solver is run, no profile is drawn and the scores returned are zeros. Please check the options that select problems.");
+            else
+                warning("MATLAB:benchmark:NoProblemSolved", "No problem from any problem library was solved successfully, so no profile is drawn and the scores returned are zeros.");
             end
             % Close the diary before returning.
             if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
                 diary off;
+                if total_selected == 0
+                    % An experiment without problems has nothing to keep: do not leave its folder
+                    % behind, nor the folder of the benchmark if this call created it.
+                    if ~isempty(eval_report), eval_report.forgetOutputDirectory(); end
+                    try
+                        rmdir(path_stamp, 's');
+                        if ~path_out_existed
+                            % Without 's', a folder that is not empty stays.
+                            [~, ~] = rmdir(path_out);
+                        end
+                    catch
+                    end
+                end
             end
             return;
         end
@@ -1487,7 +1634,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         % The raw archive (if requested) is saved; no profile or score is
         % produced from a failed merit. The caller records the error.
         if ~profile_options.(ProfileOptionKey.SILENT.value) && ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
-            printOptiProfilerMessage('ERROR', sprintf('The solver results were saved in %s. Reload them with a corrected merit_fun.', path_log));
+            printOptiProfilerMessage('ERROR', sprintf('The solver results were saved in %s. Reload them with a corrected merit_fun.', pathForLog(path_log)));
         end
         throw(merit_failure);
     end
@@ -1507,7 +1654,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             if ~profile_options.(ProfileOptionKey.SILENT.value)
                 printOptiProfilerMessage('INFO', sprintf("Sequentially drawing history plots for problems from the problem library '%s'.", results_plib.plib));
                 printOptiProfilerMessage('INFO', 'This may take a while if there are many problems solved from this problem library.');
-                printOptiProfilerMessage('INFO', sprintf('The history plots for each problem will be saved in: %s', fullfile(path_hist_plots, results_plib.plib)));
+                printOptiProfilerMessage('INFO', sprintf('The history plots for each problem will be saved in: %s', pathForLog(fullfile(path_hist_plots, results_plib.plib))));
                 fprintf('\n');
             end
             % Create directory to store the history plots for each problem library.
@@ -1530,6 +1677,13 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 fun_inits = results_plib.fun_inits(i_problem, :);
                 maxcv_inits = results_plib.maxcv_inits(i_problem, :);
                 n_eval = sliceDim(results_plib.n_evals, 1, i_problem);
+                % The histories of a library share one array, padded to the budget of its largest problem.
+                % The display aggregation is keyed on the padded length of the problem itself, as when the
+                % plot is drawn while the problem is solved: otherwise the same data gives a coarser figure
+                % here and on load. The factor is that of the run that produced the histories (see loadResults).
+                own_length = min(size(fun_history, 3), max([ceil(results_plib.max_eval_factor * problem_dim), max(n_eval(:)), 1]));
+                fun_history = fun_history(:, :, 1:own_length);
+                maxcv_history = maxcv_history(:, :, 1:own_length);
                 if isempty(eval_report)
                     exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, profile_options, path_hist_plots_plib);
                 else
@@ -2024,6 +2178,9 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             % fields (kept for backward compatibility).
             solver_abnormal_terminations_merged = false(n_problems, n_solvers, n_runs);
             solver_output_fallbacks_merged = false(n_problems, n_solvers, n_runs);
+            % Experiments saved before these runs were recorded apart list them with the failures.
+            solver_evaluation_limit_stops_merged = false(n_problems, n_solvers, n_runs);
+            limit_stops_recorded = true;
             row_offset = 0;
             for i_plib = 1:size(results_plibs, 2)
                 results_plib = results_plibs{i_plib};
@@ -2037,6 +2194,11 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 if isfield(results_plib, 'solver_output_fallbacks')
                     solver_output_fallbacks_merged(row_offset+1:row_offset+n_p, :, :) = results_plib.solver_output_fallbacks;
                 end
+                if isfield(results_plib, 'solver_evaluation_limit_stops')
+                    solver_evaluation_limit_stops_merged(row_offset+1:row_offset+n_p, :, :) = results_plib.solver_evaluation_limit_stops;
+                else
+                    limit_stops_recorded = false;
+                end
                 row_offset = row_offset + n_p;
             end
 
@@ -2047,27 +2209,38 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             % BEFORE the crash is preserved and used for the
             % history-based profiles; only the output-based profile is
             % affected (the run never passes it -- see the next section).
-            fprintf(fid, "\n");
-            fprintf(fid, "## Solver runs that terminated abnormally (history is preserved; the output never passes the output-based test)\n");
-            if any(solver_abnormal_terminations_merged(:))
-                for i_solver = 1:n_solvers
-                    for i_run = 1:n_runs
-                        col = solver_abnormal_terminations_merged(:, i_solver, i_run);
-                        if any(col)
-                            fprintf(fid, "\n");
-                            fprintf(fid, "solver = %-*s  run = %-3d:\t\t", max_solver_name_length, results_plibs{1}.solver_names{i_solver}, i_run);
-                            for i_problem = 1:n_problems
-                                if col(i_problem)
-                                    fprintf(fid, "%-*s ", max_name_length, problem_names_merged{i_problem});
+            % The runs that the package stopped at two times the budget
+            % are not failures of a solver and have their own section.
+            section_titles = {'## Solver runs that terminated abnormally (history is preserved; the output never passes the output-based test)', ...
+                '## Solver runs stopped by OptiProfiler at two times the maximum number of evaluations (history is preserved; the output never passes the output-based test)'};
+            section_flags = {solver_abnormal_terminations_merged & ~solver_evaluation_limit_stops_merged, solver_evaluation_limit_stops_merged};
+            for i_section = 1:2
+                flags = section_flags{i_section};
+                fprintf(fid, "\n");
+                fprintf(fid, "%s\n", section_titles{i_section});
+                if any(flags(:))
+                    for i_solver = 1:n_solvers
+                        for i_run = 1:n_runs
+                            col = flags(:, i_solver, i_run);
+                            if any(col)
+                                fprintf(fid, "\n");
+                                fprintf(fid, "solver = %-*s  run = %-3d:\t\t", max_solver_name_length, results_plibs{1}.solver_names{i_solver}, i_run);
+                                for i_problem = 1:n_problems
+                                    if col(i_problem)
+                                        fprintf(fid, "%-*s ", max_name_length, problem_names_merged{i_problem});
+                                    end
                                 end
                             end
                         end
                     end
+                    fprintf(fid, "\n");
+                elseif i_section == 2 && ~limit_stops_recorded
+                    fprintf(fid, "\n");
+                    fprintf(fid, "The loaded experiment does not record these runs apart; they are among the runs of the previous section.\n");
+                else
+                    fprintf(fid, "\n");
+                    fprintf(fid, "This part is empty.\n");
                 end
-                fprintf(fid, "\n");
-            else
-                fprintf(fid, "\n");
-                fprintf(fid, "This part is empty.\n");
             end
 
             % Solver runs whose output was REPLACED by the initial point
@@ -2243,11 +2416,12 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             % user's own summary.pdf. Leave that file untouched.
             printOptiProfilerMessage('WARNING', sprintf(['%s has no matching OptiProfiler record and may be a user file, so ', ...
                 'it is left unchanged and the combined summary of the latest runs is not updated. Move or delete it to let ', ...
-                'OptiProfiler maintain it again. The summary of this run is in %s.'], path_aggregate, path_stamp));
+                'OptiProfiler maintain it again. The summary of this run is in %s.'], pathForLog(path_aggregate), pathForLog(path_stamp)));
             if ~isempty(eval_report), eval_report.recordRendering('failed', struct('scope', 'summary_pdf_aggregate'), 'summary_pdf_not_owned'); end
         end
         try
-            if publish_aggregate
+            % Without a summary of any run there is nothing to merge: every summarize option can be off.
+            if publish_aggregate && ~isempty(summary_files)
                 % Each run owns its staging directory. Concurrent benchmark calls
                 % must not stage or delete temporary PDFs in the shared path_out.
                 path_staging = fullfile(path_stamp, '.summary_merge');
@@ -2269,7 +2443,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             % backend diagnostics and provide a visible current-run fallback.
             printOptiProfilerMessage('WARNING', sprintf('Could not merge the summary PDFs: %s', ME.message));
             if isfile(fullfile(path_staging, 'summary.pdf'))
-                printOptiProfilerMessage('WARNING', sprintf('Completed unpublished summary retained at: %s', fullfile(path_staging, 'summary.pdf')));
+                printOptiProfilerMessage('WARNING', sprintf('Completed unpublished summary retained at: %s', pathForLog(fullfile(path_staging, 'summary.pdf'))));
             end
             writeGraphicsIndex(path_stamp, ['PDF aggregation failed; individual plots are available below. ', ME.message]);
             fid = fopen(fullfile(path_log, 'pdf_merge_failure.txt'), 'w');
@@ -2279,6 +2453,9 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             end
         end
         clear cleanup_summary;
+    end
+    if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value) && isfile(fullfile(path_stamp, 'summary.svg'))
+        addToReadme(path_readme_feature, 'summary.svg', 'File, the summary of the profiles as one SVG chart, written when native MATLAB graphics or the PDF export are unavailable.');
     end
     if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value) && isfile(fullfile(path_stamp, 'summary.html'))
         % Index creation can follow a failed probe, export, or PDF merge.
@@ -2300,20 +2477,20 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
             fprintf('\n**********************************************************************\n');
             if isfile(fullfile(path_stamp, 'summary.html'))
-                printOptiProfilerMessage('INFO', sprintf('Plot summary/index is saved as: %s', fullfile(path_stamp, 'summary.html')));
+                printOptiProfilerMessage('INFO', sprintf('Plot summary/index is saved as: %s', pathForLog(fullfile(path_stamp, 'summary.html'))));
             elseif exist('summary_name', 'var') && isfile(fullfile(path_stamp, [summary_name, '.pdf']))
-                printOptiProfilerMessage('INFO', sprintf('Summary PDF of the profiles is saved as: %s', fullfile(path_stamp, [summary_name, '.pdf'])));
+                printOptiProfilerMessage('INFO', sprintf('Summary PDF of the profiles is saved as: %s', pathForLog(fullfile(path_stamp, [summary_name, '.pdf']))));
             end
             fprintf('\n');
             if native_graphics
-                printOptiProfilerMessage('INFO', sprintf('Single profiles are stored in: %s', fullfile(path_stamp, 'detailed_profiles')));
+                printOptiProfilerMessage('INFO', sprintf('Single profiles are stored in: %s', pathForLog(fullfile(path_stamp, 'detailed_profiles'))));
             else
-                printOptiProfilerMessage('INFO', sprintf('Portable profiles are stored in: %s', path_stamp));
+                printOptiProfilerMessage('INFO', sprintf('Portable profiles are stored in: %s', pathForLog(path_stamp)));
             end
             fprintf('\n');
-            printOptiProfilerMessage('INFO', sprintf('Report of the experiment is saved as: %s', path_report));
+            printOptiProfilerMessage('INFO', sprintf('Report of the experiment is saved as: %s', pathForLog(path_report)));
             fprintf('\n');
-            printOptiProfilerMessage('INFO', sprintf('Check the README file for more information about the experiment and the results: %s', path_readme_feature));
+            printOptiProfilerMessage('INFO', sprintf('Check the README file for more information about the experiment and the results: %s', pathForLog(path_readme_feature)));
             fprintf('\n***********************************************************************\n');
         end
     end

@@ -3,22 +3,16 @@ function [profile_options, full_feature_stamp] = getDefaultProfileOptions(solver
         profile_options.(ProfileOptionKey.PLOT_OPTIONS.value) = struct();
     end
 
-    if exist('parcluster', 'file') == 2 % Check if Parallel Computing Toolbox is available
-        if isempty(gcp('nocreate'))
-            % If there is no pool, then check the default profile options.
-            myCluster = parcluster();
-        else
-            % If there is a pool, then get the current cluster.
-            myCluster = gcp('nocreate');
-        end
-        % Get the number of workers in the cluster
-        n_workers = myCluster.NumWorkers;
-    else
-        n_workers = 1;
-    end
-
     if ~isfield(profile_options, ProfileOptionKey.N_JOBS.value)
+        % The pool and the cluster are asked only when the user does not give `n_jobs`. The toolbox
+        % can be installed without a licence that can be checked out (none, every seat in use, or
+        % the licence service cannot be reached); the problems are then solved sequentially.
+        [n_workers, pool_error] = getNumberOfPoolWorkers();
         profile_options.(ProfileOptionKey.N_JOBS.value) = getConservativeDefaultNJobs(n_workers);
+        is_silent = isfield(profile_options, ProfileOptionKey.SILENT.value) && isequal(profile_options.(ProfileOptionKey.SILENT.value), true);
+        if ~isempty(pool_error) && ~is_silent
+            printOptiProfilerMessage('WARNING', sprintf('The Parallel Computing Toolbox cannot be used; the problems are solved sequentially (`n_jobs` is set to 1). Error message: %s', shortenMessageForLog(pool_error.message)));
+        end
     end
     if ~isfield(profile_options, ProfileOptionKey.SEED.value)
         profile_options.(ProfileOptionKey.SEED.value) = 0;

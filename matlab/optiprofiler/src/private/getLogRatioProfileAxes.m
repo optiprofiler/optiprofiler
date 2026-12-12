@@ -6,9 +6,12 @@ function [x_log_ratio, y_log_ratio, ratio_max, n_solvers_fail, curves, bar_sourc
     y_log_ratio = NaN(n_problems * n_runs, 1);
     log_ratio_finite = isfinite(work_flat(:, 1)) & isfinite(work_flat(:, 2)) & work_flat(:, 1) > 0 & work_flat(:, 2) > 0;
     y_log_ratio(log_ratio_finite) = log2(work_flat(log_ratio_finite, 1)) - log2(work_flat(log_ratio_finite, 2));
-    ratio_max = max(max(abs(y_log_ratio(log_ratio_finite)), [], 'all'), eps);
-    if isempty(ratio_max) || ~isfinite(ratio_max) || ratio_max <= 0
-        ratio_max = eps;
+    ratio_max = max(abs(y_log_ratio(log_ratio_finite)), [], 'all');
+    if isempty(ratio_max) || ~isfinite(ratio_max) || ~(ratio_max > eps)
+        % No problem is solved by both solvers, or the two tie on every such problem: no ratio
+        % sets the scale. The bars of the problems that one solver alone solves are then drawn
+        % on a scale of 1, not of machine epsilon.
+        ratio_max = 1;
     end
     fail1 = ~isfinite(work_flat(:, 1)) | work_flat(:, 1) <= 0;
     fail2 = ~isfinite(work_flat(:, 2)) | work_flat(:, 2) <= 0;

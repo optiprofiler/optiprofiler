@@ -69,12 +69,24 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
     warning_cleanup = onCleanup(@() warning(warning_state));
     warning('off');
     if ~silent
-        printOptiProfilerMessage('INFO', sprintf("Loading data from the directory '%s'...", path_data));
+        printOptiProfilerMessage('INFO', sprintf("Loading data from the directory '%s'...", pathForLog(path_data)));
     end
     load(fullfile(path_data, 'data_for_loading.mat'), 'results_plibs');
     clear warning_cleanup;
     if ~exist('results_plibs', 'var')
         error("MATLAB:loadResults:NoResultsPlibsDataMatFile", "Failed to load the variable 'results_plibs' from the 'data_for_loading.mat' file in the directory '%s'.", path_data);
+    end
+
+    % The history plot of a problem is drawn from its padded length, ceil(max_eval_factor * dimension),
+    % with the factor of the saved run. An archive written before the factor was recorded gives it
+    % through the length of its histories, which are padded for the largest problem of the library:
+    % exactly if the factor is an integer, and too large by less than 1 / n otherwise. Take it before
+    % any problem is filtered out.
+    for i_plib = 1:numel(results_plibs)
+        if ~isfield(results_plibs{i_plib}, 'max_eval_factor')
+            largest = max([double(results_plibs{i_plib}.problem_dims(:)); 0]);
+            results_plibs{i_plib}.max_eval_factor = size(results_plibs{i_plib}.fun_histories, 4) / max(largest, 1);
+        end
     end
 
     % Process the 'solvers_to_load' field.
@@ -128,6 +140,19 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
             results_plib.results_plib_plain = truncate_problems(results_plib.results_plib_plain, problem_options);
         end
         results_plibs{i_plib} = results_plib;
+    end
+
+    % The new experiment uses the solver names of this call everywhere: in its folder name and
+    % figures as before, and also in its report and in the data it saves, so that a later load of
+    % it shows the same names. When they differ from the names of the loaded experiment, the record
+    % keeps the latter as `source_solver_names`: the names under which the solvers were run, through
+    % any number of renaming loads.
+    new_names = reshape(cellstr(profile_options.(ProfileOptionKey.SOLVER_NAMES.value)), 1, []);
+    for i_plib = 1:numel(results_plibs)
+        results_plibs{i_plib} = renameLoadedSolvers(results_plibs{i_plib}, new_names);
+        if isfield(results_plibs{i_plib}, 'results_plib_plain') && isstruct(results_plibs{i_plib}.results_plib_plain)
+            results_plibs{i_plib}.results_plib_plain = renameLoadedSolvers(results_plibs{i_plib}.results_plib_plain, new_names);
+        end
     end
 
     % Recompute merit values if profile_options.merit_fun is provided.
@@ -196,10 +221,8 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
 
     % Check whether there is any problem to load.
     if problem_nums == 0
-        if ~silent
-            fprintf('\n');
-            printOptiProfilerMessage('INFO', 'No problem is selected to load by the given options. Please check your options and try again.');
-        end
+        % A warning, also when `silent` is true: the caller gets no scores and no new experiment.
+        warning("MATLAB:loadResults:NoProblemSelected", "No problem is selected to load by the given options, so no profile is drawn and no experiment is written. Please check your options and try again.");
         results_plibs = {};
         return;
     end
@@ -214,7 +237,7 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
         fprintf('\n');
         printOptiProfilerMessage('INFO', 'Information about the loaded experiment:');
         printOptiProfilerMessage('INFO', sprintf('- Time stamp: %s', time_stamp));
-        printOptiProfilerMessage('INFO', sprintf('- Path: %s', path_experiment));
+        printOptiProfilerMessage('INFO', sprintf('- Path: %s', pathForLog(path_experiment)));
         printOptiProfilerMessage('INFO', sprintf('- Solvers: %s', strjoin(results_plibs{1}.solver_names, ', ')));
         printOptiProfilerMessage('INFO', sprintf('- Feature stamp: %s', results_plibs{1}.feature_stamp));
         printOptiProfilerMessage('INFO', sprintf('- Number of selected problems: %d', problem_nums));
@@ -341,6 +364,10 @@ function results_plib = truncate_solvers(results_plib, solvers_to_load)
         end
     end
     results_plib.solver_names = results_plib.solver_names(solvers_to_load);
+    % The names under which the solvers were run, kept by a load that renamed them.
+    if isfield(results_plib, 'source_solver_names')
+        results_plib.source_solver_names = results_plib.source_solver_names(solvers_to_load);
+    end
     results_plib.fun_histories = results_plib.fun_histories(:, solvers_to_load, :, :);
     results_plib.maxcv_histories = results_plib.maxcv_histories(:, solvers_to_load, :, :);
     results_plib.fun_outs = results_plib.fun_outs(:, solvers_to_load, :);
@@ -363,6 +390,9 @@ function results_plib = truncate_solvers(results_plib, solvers_to_load)
     end
     if isfield(results_plib, 'solver_output_fallbacks')
         results_plib.solver_output_fallbacks = results_plib.solver_output_fallbacks(:, solvers_to_load, :);
+    end
+    if isfield(results_plib, 'solver_evaluation_limit_stops')
+        results_plib.solver_evaluation_limit_stops = results_plib.solver_evaluation_limit_stops(:, solvers_to_load, :);
     end
 end
 
@@ -478,7 +508,10 @@ function results_plib = truncate_problems(results_plib, problem_options)
         end
     end
     if isfield(problem_options, ProblemOptionKey.PROBLEM_NAMES.value)
-        % Only load the problems whose names are in the 'problem_names' field.
+        % Only load the problems whose names are in the 'problem_names' field. As for the options
+        % above, the record (and with it the report of the new experiment) describes the selection
+        % of the load.
+        results_plib.problem_names_options = reshape(cellstr(problem_options.(ProblemOptionKey.PROBLEM_NAMES.value)), 1, []);
         for i = 1:numel(results_plib.problem_names)
             if ~ismember(results_plib.problem_names{i}, problem_options.(ProblemOptionKey.PROBLEM_NAMES.value))
                 p_to_load(i) = false;
@@ -487,6 +520,11 @@ function results_plib = truncate_problems(results_plib, problem_options)
     end
     if isfield(problem_options, ProblemOptionKey.EXCLUDELIST.value)
         % Judge whether the problems in the loaded data are in the exclude list.
+        excluded = {};
+        if isfield(results_plib, 'excludelist') && ~isempty(results_plib.excludelist)
+            excluded = reshape(cellstr(results_plib.excludelist), 1, []);
+        end
+        results_plib.excludelist = unique([excluded, reshape(cellstr(problem_options.(ProblemOptionKey.EXCLUDELIST.value)), 1, [])], 'stable');
         for i = 1:numel(results_plib.problem_names)
             if ismember(results_plib.problem_names{i}, problem_options.(ProblemOptionKey.EXCLUDELIST.value))
                 p_to_load(i) = false;
@@ -545,6 +583,9 @@ function results_plib = truncate_problems(results_plib, problem_options)
     end
     if isfield(results_plib, 'solver_output_fallbacks')
         results_plib.solver_output_fallbacks = results_plib.solver_output_fallbacks(p_to_load, :, :);
+    end
+    if isfield(results_plib, 'solver_evaluation_limit_stops')
+        results_plib.solver_evaluation_limit_stops = results_plib.solver_evaluation_limit_stops(p_to_load, :, :);
     end
 end
 

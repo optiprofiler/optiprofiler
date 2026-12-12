@@ -464,13 +464,14 @@ classdef TestRuntimeRobustness < matlab.unittest.TestCase
                 'summarize_output_based_profiles',false);
             exportPortableProfiles(curves,{'one','two'},options,work);
             summary=fileread(fullfile(work,'summary.svg'));
-            testCase.verifyTrue(contains(summary,'hist Data profile'));
-            testCase.verifyFalse(contains(summary,'Performance profile'));
-            testCase.verifyFalse(contains(summary,'Log-ratio profile'));
-            testCase.verifyFalse(contains(summary,'out Data profile'));
-            testCase.verifyTrue(isfile(fullfile(work,'log_ratio_out_1.svg')));
+            testCase.verifyTrue(contains(summary,'History-based data profile'));
+            testCase.verifyFalse(contains(summary,'performance profile'));
+            testCase.verifyFalse(contains(summary,'log-ratio profile'));
+            testCase.verifyFalse(contains(summary,'Output-based data profile'));
+            % The single profiles are written where the PDF profiles are, under the same names.
+            testCase.verifyTrue(isfile(fullfile(work,'detailed_profiles','log-ratio_output-based','log-ratio_out_1.svg')));
             index=fileread(fullfile(work,'summary.html'));
-            testCase.verifyTrue(contains(index,'href="log_ratio_out_1.svg"'));
+            testCase.verifyTrue(contains(index,'href="detailed_profiles/log-ratio_output-based/log-ratio_out_1.svg"'));
             testCase.verifyFalse(contains(index,work));
             folder=fullfile(work,'no-summary'); mkdir(folder);
             options.summarize_data_profiles=false;

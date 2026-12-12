@@ -1,4 +1,4 @@
-function result = solveOneProblem(solvers, problem, feature, problem_name, len_problem_names, profile_options, is_plot, path_hist_plots, capture_presentation, experiment_plan)
+function [result, projection_failure] = solveOneProblem(solvers, problem, feature, problem_name, len_problem_names, profile_options, is_plot, path_hist_plots, capture_presentation, experiment_plan)
 %SOLVEONEPROBLEM solves one problem with all the solvers in solvers list.
 %   The input is an ordinary Problem; one FeaturedProblem records each actual
 %   solver invocation. The controller supplies the already resolved role plan.
@@ -18,9 +18,16 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
         error("MATLAB:solveOneProblem:invalid_problem", "The problem provided is not a valid Problem object.\n");
     end
 
-    % Project the initial point if necessary.
+    % Project the initial point if necessary. When it cannot be done (the Optimization Toolbox, which
+    % provides lsqlin and fmincon, may be missing or its licence unavailable), the solvers start from
+    % the initial point of the problem, as before, and the caller says so: PROJECTION_FAILURE holds
+    % the reason.
+    projection_failure = '';
     if profile_options.(ProfileOptionKey.PROJECT_X0.value)
-        problem.project_x0;
+        projection_failure = problem.project_x0;
+        if ~isempty(projection_failure)
+            projection_failure = shortenMessageForLog(projection_failure);
+        end
     end
 
     % Solve the problem with each solver.
@@ -28,6 +35,7 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
     n_runs = experiment_plan.n_runs;
     max_eval = profile_options.(ProfileOptionKey.MAX_EVAL_FACTOR.value) * problem.n;
     max_eval = ceil(max_eval);  % Ensure max_eval is an integer greater than or equal to 1.
+    checkHistoryMemory(problem, problem_name, n_solvers, n_runs, max_eval, profile_options);
     n_eval = zeros(n_solvers, n_runs);
     fun_history = NaN(n_solvers, n_runs, max_eval);
     fun_out = NaN(n_solvers, n_runs);
@@ -50,6 +58,9 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
     % documented above.
     solver_abnormal_terminations = false(n_solvers, n_runs);
     solver_output_fallbacks = false(n_solvers, n_runs);
+    % Among the abnormal terminations, the runs that ended because the package refused an evaluation
+    % at two times the budget; the report lists them apart from the failures of a solver.
+    solver_evaluation_limit_stops = false(n_solvers, n_runs);
 
     % The controller resolved policy once for this role. A planned call is not
     % an observation; real_n_runs is updated only when a solver is invoked.
@@ -168,8 +179,15 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
                     % (since x is featured_problem.x0 here).
                     solver_abnormal_terminations(i_solver, i_run) = true;
                     solver_output_fallbacks(i_solver, i_run) = true;
+                    solver_evaluation_limit_stops(i_solver, i_run) = featured_problem.evaluation_limit_reached;
                     if profile_options.(ProfileOptionKey.SOLVER_VERBOSE.value) ~= 0
-                        printOptiProfilerMessage('WARNING', sprintf('An error occurred while solving %s with %s (run %d/%d): %s', problem_name, solver_log_names{i_solver}, i_run, planned_runs(i_solver), shortenMessageForLog(Exception.message)));
+                        if solver_evaluation_limit_stops(i_solver, i_run)
+                            % Not a failure of the solver, and not worth a warning for each run: the
+                            % library that is being solved gets one warning for all of them.
+                            printOptiProfilerMessage('INFO', sprintf('%s did not stop within the budget on %s (run %d/%d): OptiProfiler ended the run after %d evaluations, two times the budget of %d.', solver_log_names{i_solver}, problem_name, i_run, planned_runs(i_solver), 2 * max_eval, max_eval));
+                        else
+                            printOptiProfilerMessage('WARNING', sprintf('An error occurred while solving %s with %s (run %d/%d): %s', problem_name, solver_log_names{i_solver}, i_run, planned_runs(i_solver), shortenMessageForLog(Exception.message)));
+                        end
                     end
                 end
 
@@ -235,18 +253,25 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
                 if ~profile_options.(ProfileOptionKey.SILENT.value)
                     format_info_end = sprintf("Finish solving    %%-%ds with %%-%ds (run %%2d/%%2d) in %%.2f seconds.", len_problem_names, len_solver_log_names);
                     printOptiProfilerMessage('INFO', sprintf(format_info_end, problem_name, solver_log_names{i_solver}, i_run, planned_runs(i_solver), computation_time(i_solver, i_run)));
-                    switch problem_type
-                        case 'u'
-                            format_info_output = sprintf("Output result for %%-%ds with %%-%ds (run %%2d/%%2d): f = %%10.4e.", len_problem_names, len_solver_log_names);
-                            printOptiProfilerMessage('INFO', sprintf(format_info_output, problem_name, solver_log_names{i_solver}, i_run, planned_runs(i_solver), fun_out(i_solver, i_run)));
-                            format_info_best = sprintf("Best   result for %%-%ds with %%-%ds (run %%2d/%%2d): f = %%10.4e.", len_problem_names, len_solver_log_names);
-                            printOptiProfilerMessage('INFO', sprintf(format_info_best, problem_name, solver_log_names{i_solver}, i_run, planned_runs(i_solver), fun_min));
-                        otherwise
-                            format_info_output = sprintf("Output result for %%-%ds with %%-%ds (run %%2d/%%2d): f = %%10.4e, maxcv = %%10.4e.", len_problem_names, len_solver_log_names);
-                            printOptiProfilerMessage('INFO', sprintf(format_info_output, problem_name, solver_log_names{i_solver}, i_run, planned_runs(i_solver), fun_out(i_solver, i_run), maxcv_out(i_solver, i_run)));
-                            format_info_best = sprintf("Best   result for %%-%ds with %%-%ds (run %%2d/%%2d): f = %%10.4e, maxcv = %%10.4e.", len_problem_names, len_solver_log_names);
-                            printOptiProfilerMessage('INFO', sprintf(format_info_best, problem_name, solver_log_names{i_solver}, i_run, planned_runs(i_solver), fun_min, maxcv_min));
+                    % A run without a point of the solver (it raised an error, was ended at the
+                    % limit, or returned nothing) is recorded at the initial point: the log says so
+                    % instead of presenting that value as the output of the solver. A run without
+                    % any evaluation has no best value.
+                    run_label = sprintf(sprintf('%%-%ds with %%-%ds (run %%2d/%%2d)', len_problem_names, len_solver_log_names), problem_name, solver_log_names{i_solver}, i_run, planned_runs(i_solver));
+                    output_values = sprintf('f = %10.4e', fun_out(i_solver, i_run));
+                    best_values = sprintf('f = %10.4e', fun_min);
+                    if ~strcmp(problem_type, 'u')
+                        output_values = sprintf('%s, maxcv = %10.4e', output_values, maxcv_out(i_solver, i_run));
+                        best_values = sprintf('%s, maxcv = %10.4e', best_values, maxcv_min);
                     end
+                    if solver_output_fallbacks(i_solver, i_run)
+                        output_values = ['none, the initial point is recorded instead: ', output_values];
+                    end
+                    if isempty(featured_problem.fun_hist)
+                        best_values = 'none, no point was evaluated';
+                    end
+                    printOptiProfilerMessage('INFO', sprintf('Output result for %s: %s.', run_label, output_values));
+                    printOptiProfilerMessage('INFO', sprintf('Best   result for %s: %s.', run_label, best_values));
                 end
 
                 % Clear the solution.
@@ -293,6 +318,7 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
                 maxcv_out(i_solver, j) = maxcv_out(i_solver, 1);
                 solver_abnormal_terminations(i_solver, j) = solver_abnormal_terminations(i_solver, 1);
                 solver_output_fallbacks(i_solver, j) = solver_output_fallbacks(i_solver, 1);
+                solver_evaluation_limit_stops(i_solver, j) = solver_evaluation_limit_stops(i_solver, 1);
             end
         end
     end
@@ -332,6 +358,7 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
     result.solvers_success = solvers_success;
     result.solver_abnormal_termination = solver_abnormal_terminations;
     result.solver_output_fallback = solver_output_fallbacks;
+    result.solver_evaluation_limit_stop = solver_evaluation_limit_stops;
     % Controller metadata. retainedExecutionMetadata keeps real_n_runs,
     % oracle_seeds and runtime_receipts in the numerical archive (see
     % solveAllProblems); presentation caches stay transient.

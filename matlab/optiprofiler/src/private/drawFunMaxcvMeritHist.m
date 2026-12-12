@@ -63,11 +63,32 @@ function drawFunMaxcvMeritHist(ax, y, solver_names, is_cum, problem_n, y_shift, 
             low = max(smallest, 10 ^ max(log10(smallest), log_low - margin));
             high = 10 ^ min(102, log_high + margin);
             set(ax, 'YLim', [low, high]);
+            first = ceil(log10(low));
+            last = floor(log10(high));
             if log_low < -250 || log_high - log_low > 200
-                first = ceil(log10(low));
-                last = floor(log10(high));
                 step = max(1, ceil((last - first) / 8));
                 set(ax, 'YTick', 10 .^ (first:step:last), 'YMinorTick', 'off');
+            elseif last - first >= 2
+                % Left to itself, MATLAB labels as few as one or two decades of such an axis (every
+                % tenth decade of a history that falls from 1e3 to 1e-16), which is too few to read
+                % a value from it. The decades to label are chosen here: all of them up to seven,
+                % otherwise every second, third, ... so that about six are labelled. These are
+                % the decades whose exponent is a multiple of the step, so that 10^0 is one of
+                % them whenever it lies on the axis.
+                step = max(1, ceil((last - first) / 6));
+                set(ax, 'YTick', 10 .^ (step * ceil(first / step):step:last));
+                if step > 1
+                    set(ax, 'YMinorTick', 'off');
+                end
+            else
+                % At most two decades lie on such an axis, and MATLAB labels nothing else (one
+                % label, 10^0, on an axis from 0.1 to 6). The values 1, 2 and 5 of each decade are
+                % labelled instead when at least three of them lie on the axis; a narrower axis
+                % keeps the ticks of MATLAB, which are then not decades.
+                [ticks, tick_labels] = oneTwoFiveTicks(low, high);
+                if numel(ticks) >= 3
+                    set(ax, 'YTick', ticks, 'YTickLabel', tick_labels);
+                end
             end
         end
     end
@@ -87,4 +108,29 @@ function drawFunMaxcvMeritHist(ax, y, solver_names, is_cum, problem_n, y_shift, 
     end
     placeSolverLegend(ax, n_solvers, 'northeast');
 
+end
+
+function [ticks, labels] = oneTwoFiveTicks(low, high)
+    % The values 1, 2 and 5 times a power of ten between two positive limits, in increasing
+    % order, and their labels in LaTeX: plain numbers when all of them are between 0.001 and
+    % 10000, otherwise a multiple of a power of ten.
+    decades = floor(log10(low)):ceil(log10(high));
+    mantissas = repmat([1; 2; 5], 1, numel(decades));
+    exponents = repmat(decades, 3, 1);
+    values = mantissas .* 10 .^ exponents;
+    on_axis = values >= low & values <= high;
+    ticks = reshape(values(on_axis), 1, []);
+    mantissas = mantissas(on_axis);
+    exponents = exponents(on_axis);
+    plain = all(ticks >= 1e-3 & ticks <= 1e4);
+    labels = cell(1, numel(ticks));
+    for i = 1:numel(ticks)
+        if plain
+            labels{i} = sprintf('$%g$', ticks(i));
+        elseif mantissas(i) == 1
+            labels{i} = sprintf('$10^{%d}$', exponents(i));
+        else
+            labels{i} = sprintf('$%d \\times 10^{%d}$', mantissas(i), exponents(i));
+        end
+    end
 end

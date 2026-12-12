@@ -29,8 +29,10 @@ function [options, receipt] = loadBenchmarkOptions(source, legacy_feature_name)
 % Native MAT loading is trusted input and can execute user code. Callback names
 % in JSON reports are descriptions, not recipes for reconstructing functions.
 % The inspection duplicate is checked for ordinary values/structure and callback
-% positions/types only; callback identity or semantics is not certified. Only
-% the canonical native Feature supplies callbacks to the returned replay.
+% positions/types only; a disagreement raises
+% OptiProfiler:InconsistentNativeFeature. Callback identity or semantics is not
+% certified. Only the canonical native Feature supplies callbacks to the
+% returned replay.
     if nargin < 2, legacy_feature_name = []; end
     source_file = '';
     if ischar(source) || (isstring(source) && isscalar(source))

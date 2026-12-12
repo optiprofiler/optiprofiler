@@ -24,8 +24,9 @@ function specification = normalizeFeatureSpecification(input, varargin)
             end
             entries{k} = struct('name',name,'options',routed);
         end
-        if ~all(ismember(fieldnames(flat),accepted))
-            error('MATLAB:Feature:InvalidOptionForFeature', 'A supplied option is not accepted by any declared stage.');
+        unknown = setdiff(fieldnames(flat),accepted,'stable');
+        if ~isempty(unknown)
+            error('MATLAB:Feature:InvalidOptionForFeature', 'The option `%s` is not valid for the feature ''%s''.', unknown{1}, char(input));
         end
     elseif isa(input,'struct') && isscalar(input)
         entries = {input};

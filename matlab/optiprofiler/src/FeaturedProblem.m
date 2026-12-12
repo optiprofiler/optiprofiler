@@ -179,6 +179,13 @@ classdef FeaturedProblem < Problem
         reference_history_failure = []
     end
 
+    properties (Hidden, GetAccess = public, SetAccess = private)
+
+        % Whether an evaluation was refused at two times max_eval. `benchmark` reports a run that
+        % ends this way apart from the failures of a solver.
+        evaluation_limit_reached = false
+    end
+
     properties (Dependent)
 
         n_eval_fun
@@ -421,6 +428,7 @@ classdef FeaturedProblem < Problem
             %}
 
             if obj.real_n_eval_fun >= 2 * obj.max_eval
+                obj.evaluation_limit_reached = true;
                 error("MATLAB:FeaturedProblem:funExceedTerminationEval", "The number of the objective function evaluations has reached %d (two times the maximum function evaluations).", 2 * obj.max_eval);
             end
             obj.real_n_eval_fun = obj.real_n_eval_fun + 1;
@@ -444,6 +452,8 @@ classdef FeaturedProblem < Problem
                 end
                 return
             end
+
+            x = obj.solverPoint(x, 'fun');
 
             % Generate the affine transformation.
             [A, b] = obj.kernel.modifier_affine(obj.seed, obj.problem);
@@ -494,6 +504,7 @@ classdef FeaturedProblem < Problem
             %}
 
             if obj.real_n_eval_cub >= 2 * obj.max_eval
+                obj.evaluation_limit_reached = true;
                 error("MATLAB:FeaturedProblem:cubExceedTerminationEval", "The number of the nonlinear inequality constraint evaluations has reached %d (two times the maximum function evaluations).", 2 * obj.max_eval);
             end
             obj.real_n_eval_cub = obj.real_n_eval_cub + 1;
@@ -513,6 +524,8 @@ classdef FeaturedProblem < Problem
                 end
                 return
             end
+
+            x = obj.solverPoint(x, 'cub');
 
             % Generate the affine transformation.
             [A, b] = obj.kernel.modifier_affine(obj.seed, obj.problem);
@@ -559,6 +572,7 @@ classdef FeaturedProblem < Problem
             %}
 
             if obj.real_n_eval_ceq >= 2 * obj.max_eval
+                obj.evaluation_limit_reached = true;
                 error("MATLAB:FeaturedProblem:ceqExceedTerminationEval", "The number of the nonlinear equality constraint evaluations has reached %d (two times the maximum function evaluations).", 2 * obj.max_eval);
             end
             obj.real_n_eval_ceq = obj.real_n_eval_ceq + 1;
@@ -578,6 +592,8 @@ classdef FeaturedProblem < Problem
                 end
                 return
             end
+
+            x = obj.solverPoint(x, 'ceq');
 
             % Generate the affine transformation.
             [A, b] = obj.kernel.modifier_affine(obj.seed, obj.problem);
@@ -762,6 +778,18 @@ classdef FeaturedProblem < Problem
     end
 
     methods (Access = private)
+        function x = solverPoint(obj, x, method)
+            % The point at which a solver asks for fun, cub or ceq, as a column. A point of
+            % another size failed in the product with the matrix of the change of variables
+            % ("Incorrect dimensions for matrix multiplication"), which told the author of the
+            % solver nothing about the point.
+            if ~(isnumeric(x) && isreal(x) && isvector(x) && numel(x) == obj.n)
+                error(sprintf('MATLAB:FeaturedProblem:%sInvalidPoint', method), ...
+                    'The point given to `%s` must be a real vector with %d entries (the number of variables of the problem), not a value of class %s and size %s.', ...
+                    method, obj.n, class(x), mat2str(size(x)));
+            end
+            x = x(:);
+        end
         function recordHistoryFailure(obj, err)
             % Keep the first cause even when solver execution disables warnings.
             if isempty(obj.reference_history_failure)

@@ -60,14 +60,16 @@ classdef EvalReport < handle
             request_projection = optiprofiler_internal.EvalReport.configuration(request);
             if ~isfolder(parent), mkdir(parent); end
             if ~optiprofiler_internal.EvalReport.reserve(self.path)
-                error('OptiProfiler:EvalReportExists', 'The report target ''%s'' already exists or cannot be reserved.', self.path);
+                error('OptiProfiler:EvalReportExists', ['Option report_path: the report ''%s'' already exists or cannot be reserved. ', ...
+                    'A report is never overwritten: choose another path, or remove the file.'], self.path);
             end
             self.ownedIdentity = optiprofiler_internal.EvalReport.fileIdentity(self.path);
             % Both paths are owned before any solver call. On a companion
             % collision, remove only our still-identical empty main shell.
             if ~optiprofiler_internal.EvalReport.reserve(self.plotPath)
                 self.rollbackReservations();
-                error('OptiProfiler:EvalReportExists', 'The plot-data target ''%s'' already exists or cannot be reserved.', self.plotPath);
+                error('OptiProfiler:EvalReportExists', ['Option report_path: the plot-data companion of the report ''%s'' already exists or cannot be reserved. ', ...
+                    'A report is never overwritten: choose another path, or remove the file.'], self.plotPath);
             end
             self.plotIdentity = optiprofiler_internal.EvalReport.fileIdentity(self.plotPath);
             try
@@ -242,6 +244,16 @@ classdef EvalReport < handle
             else
                 self.document.artifact_root_reason = reason;
                 self.addDiagnostic('artifact_root_unavailable', 'persistence', struct('reason', reason));
+            end
+        end
+
+        function forgetOutputDirectory(self)
+            % The experiment keeps no folder (nothing was selected): there are no artifacts to describe.
+            self.outputDirectory = '';
+            self.outputIdentity = '';
+            self.document.artifact_root = optiprofiler_internal.EvalReport.null();
+            if isfield(self.document, 'artifact_root_reason')
+                self.document = rmfield(self.document, 'artifact_root_reason');
             end
         end
 
@@ -544,6 +556,11 @@ classdef EvalReport < handle
                         'feature_pipeline_interpretation', interpretation);
                     for key = {'retained_problem_indices', 'retained_solver_indices'}
                         if isfield(value, key{1}), retained.(key{1}) = value.(key{1}); end
+                    end
+                    % Present after a load that renamed the solvers.
+                    if isfield(value, 'source_solver_names') && ~isempty(value.source_solver_names)
+                        retained.solver_names = optiprofiler_internal.EvalReport.configuration(reshape(cellstr(value.solver_names), 1, []));
+                        retained.source_solver_names = optiprofiler_internal.EvalReport.configuration(reshape(cellstr(value.source_solver_names), 1, []));
                     end
                     if ~isfield(self.document.configuration, 'retained_result_metadata')
                         self.document.configuration.retained_result_metadata = {};

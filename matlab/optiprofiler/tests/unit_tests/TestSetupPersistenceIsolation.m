@@ -46,6 +46,46 @@ classdef TestSetupPersistenceIsolation < matlab.unittest.TestCase
             verifyDefaultStartupUnchanged(testCase, state);
         end
 
+        function testSetupTakesNoWhereItCannotAsk(testCase)
+            % A session started with `matlab -batch` has no user input, and `input` raises an
+            % error there: setup ended at its first question. It now takes "no" for an optional
+            % library and says which option gives the other answer.
+            state = isolateSetupState(testCase);
+            setenv('OPTIPROFILER_MATLAB_PROBLEM_LIBRARY_PATHDEF', fullfile(state.root, 'pathdef.m'));
+            setenv('OPTIPROFILER_MATLAB_PROBLEM_LIBRARY_STARTUP', fullfile(state.root, 'startup.m'));
+            % The error of a batch session, also when this test runs in a session that can ask.
+            stub = fullfile(state.root, 'stub');
+            mkdir(stub);
+            fid = fopen(fullfile(stub, 'input.m'), 'w');
+            fprintf(fid, '%s\n', 'function varargout = input(varargin) %#ok<STOUT>', ...
+                '    error(''MATLAB:services:MissingRequiredCapability'', ''Support for user input is required, which is not available on this platform.'');', ...
+                'end');
+            fclose(fid);
+            warning_state = warning('off', 'MATLAB:dispatcher:nameConflict');
+            restore_warning = onCleanup(@() warning(warning_state));
+            addpath(stub);
+
+            original_directory = pwd;
+            cleanup = onCleanup(@() cd(original_directory));
+            cd(state.repository_root);
+            output = evalc('setup(struct(''problem_library_root'', state.library_root));');
+            cd(original_directory);
+
+            testCase.verifySubstring(output, 'The SOLAR MATLAB adapter is not set up: setup cannot ask in this MATLAB session (Support for user input is required');
+            testCase.verifySubstring(output, 'call setup(struct(''install_solar'', true)) or setup(struct(''install_solar'', false)).');
+            if isunix() && ~ismac() && ~(exist('macup', 'file') == 2 && exist('secup', 'file') == 2)
+                testCase.verifySubstring(output, 'MatCUTEst is not set up: setup cannot ask in this MATLAB session');
+                testCase.verifySubstring(output, 'call setup(struct(''install_matcutest'', true)) or setup(struct(''install_matcutest'', false)).');
+            end
+            % The package itself is set up, and nothing was downloaded.
+            testCase.verifyEqual(exist('benchmark', 'file'), 2);
+            listing = dir(state.library_root);
+            testCase.verifyEmpty(setdiff({listing.name}, {'.', '..'}));
+
+            runUninstall(state.repository_root);
+            path(state.original_path);
+        end
+
     end
 end
 

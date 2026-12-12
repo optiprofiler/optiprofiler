@@ -61,6 +61,13 @@ classdef FeatureKernel < handle
                     if isfield(obj.options, FeatureOptionKey.MOD_X0.value)
                         rand_stream_custom = obj.default_rng(seed);
                         x0 = obj.options.(FeatureOptionKey.MOD_X0.value)(rand_stream_custom, problem);
+                        % A point of another size failed later, in the constructor of the modified
+                        % problem, with a message about another argument.
+                        if ~(isnumeric(x0) && isreal(x0) && numel(x0) == problem.n && nnz(size(x0) ~= 1) <= 1)
+                            error('MATLAB:Feature:mod_x0_OutputNotValid', ...
+                                'The option `mod_x0` of the custom feature must return the initial point of the modified problem, a vector of %d real numbers (the dimension of the problem); it returned %s.', ...
+                                problem.n, describeReturned(x0));
+                        end
                         return;
                     end
                     % If the user does not specify a custom modifier for the initial point but specifies
@@ -161,7 +168,7 @@ classdef FeatureKernel < handle
                 case FeatureName.CUSTOM.value
                     if isfield(obj.options, FeatureOptionKey.MOD_AFFINE.value)
                         rand_stream_custom = obj.default_rng(seed);
-                        [A, b, inv] = obj.options.(FeatureOptionKey.MOD_AFFINE.value)(rand_stream_custom, problem);
+                        [A, b, inv] = customOutputs('mod_affine', {'A', 'b', 'inv'}, obj.options.(FeatureOptionKey.MOD_AFFINE.value), rand_stream_custom, problem);
                         % The inverse is supplied by user code: validate the
                         % triple, including that A * inv is an identity matrix.
                         [A, b, inv] = checkedAffine(A, b, inv, problem.n, true);
@@ -201,9 +208,16 @@ classdef FeatureKernel < handle
                     power = linspace(-log_condition_number/2, log_condition_number/2, problem.n);
                     A = diag(2.^power) * Q';
                     inv = Q * diag(2.^-power);
-                    % Built here, so consistent by construction; a huge
-                    % condition factor can still overflow or be singular to
-                    % working precision.
+                    % A huge condition factor overflows: name the option, which the check of the
+                    % transformation below cannot do.
+                    if ~all(isfinite(A(:))) || ~all(isfinite(inv(:)))
+                        error('MATLAB:Feature:AffineTransformationInvalid', ...
+                            'The option `condition_factor` = %g is too large for a problem of dimension %d: the entries of the transformation must be finite, but its condition number, 2^sqrt(condition_factor * n / 2) = 2^%g, overflows.', ...
+                            obj.options.(FeatureOptionKey.CONDITION_FACTOR.value), problem.n, log_condition_number);
+                    end
+                    % Built here, so consistent by construction; a large
+                    % condition factor can still be singular to working
+                    % precision.
                     [A, b, inv] = checkedAffine(A, b, inv, problem.n, false);
                 otherwise
                     % Do nothing
@@ -236,7 +250,7 @@ classdef FeatureKernel < handle
                     % If the user specifies a custom modifier for the bounds, use it.
                     if isfield(obj.options, FeatureOptionKey.MOD_BOUNDS.value)
                         rand_stream_custom = obj.default_rng(seed);
-                        [xl, xu] = obj.options.(FeatureOptionKey.MOD_BOUNDS.value)(rand_stream_custom, problem);
+                        [xl, xu] = customOutputs('mod_bounds', {'xl', 'xu'}, obj.options.(FeatureOptionKey.MOD_BOUNDS.value), rand_stream_custom, problem);
                         return;
                     end
                     if ~isfield(obj.options, FeatureOptionKey.MOD_AFFINE.value)
@@ -308,7 +322,7 @@ classdef FeatureKernel < handle
                     if isfield(obj.options, FeatureOptionKey.MOD_LINEAR_UB.value)
                         refuseToReplaceBoundRows(obj, seed, problem, 'mod_linear_ub', false);
                         rand_stream_custom = obj.default_rng(seed);
-                        [aub, bub] = obj.options.(FeatureOptionKey.MOD_LINEAR_UB.value)(rand_stream_custom, problem);
+                        [aub, bub] = customOutputs('mod_linear_ub', {'aub', 'bub'}, obj.options.(FeatureOptionKey.MOD_LINEAR_UB.value), rand_stream_custom, problem);
                         return;
                     end
                     if ~isfield(obj.options, FeatureOptionKey.MOD_AFFINE.value)
@@ -420,7 +434,7 @@ classdef FeatureKernel < handle
                     if isfield(obj.options, FeatureOptionKey.MOD_LINEAR_EQ.value)
                         refuseToReplaceBoundRows(obj, seed, problem, 'mod_linear_eq', true);
                         rand_stream_custom = obj.default_rng(seed);
-                        [aeq, beq] = obj.options.(FeatureOptionKey.MOD_LINEAR_EQ.value)(rand_stream_custom, problem);
+                        [aeq, beq] = customOutputs('mod_linear_eq', {'aeq', 'beq'}, obj.options.(FeatureOptionKey.MOD_LINEAR_EQ.value), rand_stream_custom, problem);
                         return;
                     end
                     if ~isfield(obj.options, FeatureOptionKey.MOD_AFFINE.value)
@@ -946,6 +960,33 @@ end
 %   are those of the original callbacks in the variables of the solver, by the
 %   chain rule of x = A * y + b; without a change of variables they are the
 %   established passthrough, and a composition provides none.
+
+function varargout = customOutputs(option, names, modifier, rand_stream, problem)
+% The values that a modifier of the custom feature returns, which must be as many as NAMES.
+% A function that returns fewer fails in MATLAB with "Insufficient number of outputs from right
+% hand side of equal sign to satisfy assignment" or "Too many output arguments", which names
+% neither the option nor the feature. Any other error of the function is left as it is.
+    try
+        [varargout{1:numel(names)}] = modifier(rand_stream, problem);
+    catch cause
+        if ismember(cause.identifier, {'MATLAB:needMoreRhsOutputs', 'MATLAB:TooManyOutputs', 'MATLAB:maxlhs', 'MATLAB:unassignedOutputs'})
+            failure = MException(['MATLAB:Feature:', option, '_OutputsNotValid'], ...
+                'The option `%s` of the custom feature must return the %d values (%s). Calling it for them failed: %s', ...
+                option, numel(names), strjoin(names, ', '), cause.message);
+            throw(addCause(failure, cause));
+        end
+        rethrow(cause);
+    end
+end
+
+function text = describeReturned(value)
+% A short description of what a function of the user returned, for an error message.
+    kind = class(value);
+    if isnumeric(value) && ~isreal(value)
+        kind = ['complex ', kind];
+    end
+    text = sprintf('a value of class %s and size %s', kind, mat2str(size(value)));
+end
 
 function [A, b, inv] = checkedAffine(A, b, inv, n, supplied)
 % The change of variables x = A * y + b as validated full double arrays.

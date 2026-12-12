@@ -19,7 +19,7 @@ function appendRuntimeReportNotes(results, feature, is_load, report, readme)
         heading='Saved truth channels';
         note='Stored initial/history/output channels are retained. Replotting does not reevaluate points, repair old evaluations, or certify the original truth convention. Older quantized archives may contain inconsistent initial/output channels.';
         fprintf(fid,'\n## %s\n\n%s\n',heading,note);
-        addToReadme(readme,heading,note);
+        addNoteToReadme(readme,heading,note);
         return;
     end
     % One note per quantized stage, read from the effective stage records
@@ -44,7 +44,7 @@ function appendRuntimeReportNotes(results, feature, is_load, report, readme)
             note=sprintf('ground_truth=%d: %s. Returned solver points are not rounded. Post-solver truth evaluation does not consume the solver budget.',truth,definition);
         end
         fprintf(fid,'\n## %s\n\n%s\n',heading,note);
-        addToReadme(readme,heading,note);
+        addNoteToReadme(readme,heading,note);
     end
 end
 

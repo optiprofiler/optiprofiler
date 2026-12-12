@@ -9,7 +9,7 @@ function example3()
     % The option `load` allows you to load the results from a previous benchmark run.
 
     % Print the information about this example.
-    fprintf('\nThis is an example to load the results from a previous benchmark run (exmaple 2 if you just run it) and create the profiles on a selected problem set.\n');
+    fprintf('\nThis is an example to load the results from a previous benchmark run (example 2 if you just ran it) and create the profiles on a selected problem set.\n');
     pause(1.5);
     fprintf('\nStart Example 3...\n\n');
 

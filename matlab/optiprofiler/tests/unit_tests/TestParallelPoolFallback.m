@@ -39,7 +39,85 @@ classdef TestParallelPoolFallback < matlab.unittest.TestCase
             fprintf(fid, '%s', code);
         end
     end
+    methods (Static)
+        function addLicenceStubs(work_dir)
+            % The toolbox is installed, but its licence cannot be checked out: every function that
+            % asks for the pool or the cluster raises the error that MATLAB raises then.
+            stubs = fullfile(work_dir, 'licence_stubs');
+            mkdir(stubs);
+            names = {'gcp', 'parcluster', 'parpool'};
+            for i = 1:numel(names)
+                TestParallelPoolFallback.writeFile(fullfile(stubs, [names{i}, '.m']), strjoin({ ...
+                    ['function varargout = ', names{i}, '(varargin)'], ...
+                    'error(''parallel:cluster:LicenseUnavailable'', ''Unable to check out a license for the Parallel Computing Toolbox: no licence seat.'');', ...
+                    'end', ''}, newline));
+            end
+            addpath(stubs);
+        end
+        function options = registerTwoProblems(work_dir, name)
+            root = fullfile(work_dir, name);
+            mkdir(root);
+            TestParallelPoolFallback.writeFile(fullfile(root, [name, '_select.m']), sprintf( ...
+                'function names = %s_select(options)\n names = {''A'', ''B''};\n end\n', name));
+            TestParallelPoolFallback.writeFile(fullfile(root, [name, '_load.m']), sprintf([ ...
+                'function problem = %s_load(name)\n' ...
+                'x0 = 2;\nif strcmp(name, ''B''), x0 = 3; end\n' ...
+                'problem = Problem(struct(''fun'', @(x) sum(x.^2), ''x0'', x0, ''name'', name));\nend\n'], name));
+            registerProblemLibrary(struct('name', name, 'root', root, ...
+                'select_function', [name, '_select'], 'load_function', [name, '_load']));
+            options = struct('plibs', {{name}}, 'ptype', 'u', 'mindim', 1, 'maxdim', 1, ...
+                'max_tol_order', 1, 'score_only', true, 'solver_verbose', 0);
+        end
+        function diagnostics = poolDiagnostics(report_path)
+            report = jsondecode(fileread(report_path));
+            diagnostics = report.diagnostics;
+            if isstruct(diagnostics), diagnostics = num2cell(diagnostics); end
+            if isempty(diagnostics), diagnostics = {}; end
+            codes = cellfun(@(d) d.code, diagnostics, 'UniformOutput', false);
+            diagnostics = diagnostics(strcmp(codes, 'parallel_pool_unavailable'));
+        end
+    end
     methods (Test)
+        function licenceThatCannotBeCheckedOutLeavesTheDefaultRunSequential(testCase)
+            % Without `n_jobs`, the default asks the toolbox for the number of workers. A licence
+            % that cannot be checked out must not stop the benchmark: it runs sequentially and
+            % says why.
+            TestParallelPoolFallback.addLicenceStubs(testCase.WorkDir);
+            options = TestParallelPoolFallback.registerTwoProblems(testCase.WorkDir, 'pool_licence_default');
+            [text, scores] = evalc('benchmark({@TestParallelPoolFallback.halve, @TestParallelPoolFallback.halve}, options)');
+            testCase.verifyNumElements(scores, 2);
+            testCase.verifySubstring(text, 'The Parallel Computing Toolbox cannot be used');
+            testCase.verifySubstring(text, 'no licence seat');
+            % With `silent`, the same run prints nothing.
+            options.silent = true;
+            [text, scores] = evalc('benchmark({@TestParallelPoolFallback.halve, @TestParallelPoolFallback.halve}, options)');
+            testCase.verifyNumElements(scores, 2);
+            testCase.verifyEmpty(strtrim(text));
+        end
+        function nJobsOfOneAsksNothingOfTheToolbox(testCase)
+            % A user who asks for a sequential run must get it whatever the state of the toolbox.
+            TestParallelPoolFallback.addLicenceStubs(testCase.WorkDir);
+            options = TestParallelPoolFallback.registerTwoProblems(testCase.WorkDir, 'pool_licence_sequential');
+            options.n_jobs = 1;
+            [text, scores] = evalc('benchmark({@TestParallelPoolFallback.halve, @TestParallelPoolFallback.halve}, options)');
+            testCase.verifyNumElements(scores, 2);
+            testCase.verifyEmpty(strfind(text, 'Parallel Computing Toolbox'));
+        end
+        function nJobsWithoutLicenceIsRecordedAndTheRunIsSequential(testCase)
+            % `n_jobs = 2` asks for a pool; without a licence the run is sequential, warns, and
+            % the report records it like a pool that cannot start.
+            TestParallelPoolFallback.addLicenceStubs(testCase.WorkDir);
+            options = TestParallelPoolFallback.registerTwoProblems(testCase.WorkDir, 'pool_licence_requested');
+            options.n_jobs = 2;
+            options.report_path = fullfile(testCase.WorkDir, 'report_licence.json');
+            [text, scores] = evalc('benchmark({@TestParallelPoolFallback.halve, @TestParallelPoolFallback.halve}, options)');
+            testCase.verifyNumElements(scores, 2);
+            testCase.verifySubstring(text, 'The Parallel Computing Toolbox cannot be used');
+            match = TestParallelPoolFallback.poolDiagnostics(fullfile(testCase.WorkDir, 'report_licence.json'));
+            testCase.assertNumElements(match, 1);
+            testCase.verifyEqual(match{1}.scope.requested_workers, 2);
+            testCase.verifyEqual(match{1}.scope.reason, 'parallel_pool_start_failed');
+        end
         function poolThatCannotStartIsRecordedAndTheRunIsSequential(testCase)
             % No pool exists, and opening one fails, as without a licence seat for a worker.
             stubs = fullfile(testCase.WorkDir, 'stubs');

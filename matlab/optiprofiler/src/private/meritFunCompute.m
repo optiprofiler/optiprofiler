@@ -76,6 +76,20 @@ function merit_values = meritFunCompute(merit_fun, fun_values, maxcv_values, max
     % Compute the merit function values by arrayfun.
     merit_values = arrayfun(@(f, cv, cv_init) merit_fun(f, cv, cv_init), fun_values, maxcv_values, maxcv_inits, 'UniformOutput', false);
 
+    % Every value has to be one real number. Say which input gave something else, instead of
+    % failing later where the values are compared (or comparing complex numbers or texts).
+    wrong = find(~cellfun(@(value) (isnumeric(value) || islogical(value)) && isreal(value) && isscalar(value), merit_values), 1);
+    if ~isempty(wrong)
+        returned = merit_values{wrong};
+        kind = class(returned);
+        if isnumeric(returned) && ~isreal(returned)
+            kind = ['complex ', kind];
+        end
+        error("MATLAB:meritFunCompute:merit_funOutputNotValid", ...
+            "The option `merit_fun` must return a real number; for fun_value = %g, maxcv_value = %g and maxcv_init = %g it returned a value of class %s and size %s.", ...
+            fun_values(wrong), maxcv_values(wrong), maxcv_inits(wrong), kind, mat2str(size(returned)));
+    end
+
     % Convert the cell array to a numeric array.
     merit_values = cell2mat(merit_values);
     % A custom merit cannot make an undefined objective/constraint valid.

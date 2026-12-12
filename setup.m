@@ -190,7 +190,7 @@ function setup(varargin)
                         user_response = 'n';
                     end
                 else
-                    user_response = input('Do you want to download and install/setup MatCUTEst? (y/n): ', 's');
+                    user_response = ask_user('Do you want to download and install/setup MatCUTEst? (y/n): ', 'MatCUTEst', 'install_matcutest');
                 end
                 if strcmpi(strtrim(user_response), 'y')
                     proceed_with_matcutest = true;
@@ -270,7 +270,7 @@ function setup(varargin)
                     user_response = 'n';
                 end
             else
-                user_response = input('Do you want to download/setup the SOLAR MATLAB adapter? (y/n): ', 's');
+                user_response = ask_user('Do you want to download/setup the SOLAR MATLAB adapter? (y/n): ', 'The SOLAR MATLAB adapter', 'install_solar');
             end
             if strcmpi(strtrim(user_response), 'y')
                 proceed_with_solar = true;
@@ -657,6 +657,27 @@ function pin_optional_problem_library(repo_dir, repo_url, commit_hash, repo_name
         error('setup:PinnedCommitUnverified', ...
             'Cannot tell whether the %s repository at %s is at the pinned commit %s.', ...
             repo_name, repo_dir, commit_hash);
+    end
+end
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+function user_response = ask_user(question, library, option)
+    %ASK_USER asks a question of setup; where MATLAB cannot ask, the answer is no.
+    %   A session started with `matlab -batch` has no user input: `input` raises
+    %   "Support for user input is required, which is not available on this platform", which
+    %   ended setup at its first question. Such a session gets the answer "n" and is told which
+    %   option of setup gives the other answer.
+
+    try
+        user_response = input(question, 's');
+    catch cause
+        user_response = 'n';
+        fprintf(['%s is not set up: setup cannot ask in this MATLAB session (%s)\n', ...
+            'To choose without a question, call setup(struct(''%s'', true)) or setup(struct(''%s'', false)).\n'], ...
+            library, strtrim(cause.message), option, option);
     end
 end
 

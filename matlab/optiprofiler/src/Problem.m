@@ -41,7 +41,7 @@ classdef Problem < handle
 %       - xl: the lower bounds on the variable `x` in the form of ``xl <= x``.
 %         It should be a vector of the same size as `x`. Default is -Inf,
 %         which means no bound. NaN and Inf are rejected.
-%       - xu: the upper bounds on the variable `x` in the form of ``xl >= x``.
+%       - xu: the upper bounds on the variable `x` in the form of ``x <= xu``.
 %         It should be a vector of the same size as `x`. Default is Inf,
 %         which means no bound. NaN and -Inf are rejected.
 %       - aub, bub: the coefficient matrix and right-hand side vector of the
@@ -53,10 +53,10 @@ classdef Problem < handle
 %         linear equality constraints ``aeq * x = beq``. The default setting
 %         of `aeq` and `beq` are empty matrix and vector. Their entries must
 %         be finite.
-%       - cub: the function of nonlinearly inequality constraints
+%       - cub: the function of nonlinear inequality constraints
 %         ``cub(x) <= 0``, where ``cub(x) -> float vector``. By default, 
 %         ``cub(x)`` will return an empty vector.
-%       - ceq: the function of nonlinearly equality constraints
+%       - ceq: the function of nonlinear equality constraints
 %         ``ceq(x) = 0``, where ``ceq(x) -> float vector``. By default,
 %         ``ceq(x)`` will return an empty vector.
 %       - grad: the gradient of the objective function
@@ -65,21 +65,21 @@ classdef Problem < handle
 %       - hess: the Hessian of the objective function
 %         ``hess(x) -> float matrix``. By default, `hess(x)` will return an
 %         empty matrix.
-%       - jcub: the Jacobian of the nonlinearly inequality constraints
+%       - jcub: the Jacobian of the nonlinear inequality constraints
 %         ``jcub(x) -> float matrix``. Note that the column size of `jcub(x)`
 %         should be the same as the length of `x` while the row size should be
 %         the same as the length of `cub(x)`. By default, `jcub(x)` will return
 %         an empty matrix.
-%       - jceq: the Jacobian of the nonlinearly equality constraints
+%       - jceq: the Jacobian of the nonlinear equality constraints
 %         ``jceq(x) -> float matrix``. Note that the column size of `jceq(x)`
 %         should be the same as the length of `x` while the row size should be
 %         the same as the length of `ceq(x)`. By default, `jceq(x)` will return
 %         an empty matrix.
-%       - hcub: the Hessian of the nonlinearly inequality constraints
+%       - hcub: the Hessian of the nonlinear inequality constraints
 %         ``hcub(x) -> cell array of float matrices``. The i-th element of
 %         `hcub(x)` should be the Hessian of the i-th function in `cub`. By
 %         default, `hcub(x)` will return an empty cell.
-%       - hceq: the Hessian of the nonlinearly equality constraints
+%       - hceq: the Hessian of the nonlinear equality constraints
 %         ``hceq(x) -> cell array of float matrices``. The i-th element of
 %         `hceq(x)` should be the Hessian of the i-th function in `ceq`. By
 %         default, `hceq(x)` will return an empty cell.
@@ -154,7 +154,13 @@ classdef Problem < handle
 %         `aeq * x - beq`, `max(cub(x), 0)`, `ceq(x)`. A row `x` is used as
 %         the column `x(:)`, also for the `cub`/`ceq` calls.
 %       - project_x0: trying to project the initial guess `x0` onto the
-%         feasible region if it is not feasible (but it may fail).
+%         feasible region if it is not feasible (but it may fail). It
+%         returns an empty char when it projected the point (or had nothing
+%         to do), and otherwise the reason why it could not: apart from
+%         bound constraints and linear equalities, the projection needs
+%         lsqlin or fmincon of the Optimization Toolbox, which may be
+%         missing or whose licence may be unavailable. `x0` is then left
+%         as it is.
 %
 %   The constructor refuses malformed constraint data. Data assigned to an
 %   existing object, as in `p.xl = [Inf; Inf]`, are not checked at the
@@ -1084,8 +1090,10 @@ classdef Problem < handle
             end
         end
 
-        function project_x0(obj)
-            % Project the initial guess onto the feasible region.
+        function reason = project_x0(obj)
+            % Project the initial guess onto the feasible region. REASON is empty when the point
+            % was projected (or nothing was to be done) and otherwise says why it could not be.
+            reason = '';
             function val = dist_x0_sq(x)
                 val = norm(x - obj.x0)^2;
             end
@@ -1102,22 +1110,27 @@ classdef Problem < handle
                 try
                     [~, res] = evalc('lsqr(obj.aeq, obj.beq - obj.aeq * obj.x0, tol)');
                     obj.x0 = obj.x0 + res;
-                catch
+                catch err
+                    reason = err.message;
                 end
             elseif strcmp(obj.ptype, 'l') && exist('lsqlin') == 2
                 try
                     opts = optimoptions('lsqlin', 'OptimalityTolerance', tol, 'ConstraintTolerance', tol);
                     [~, res] = evalc('lsqlin(eye(obj.n), obj.x0, obj.aub, obj.bub, obj.aeq, obj.beq, obj.xl, obj.xu, obj.x0, opts)');
                     obj.x0 = res;
-                catch
+                catch err
+                    reason = err.message;
                 end
             elseif ~strcmp(obj.ptype, 'u') && exist('fmincon') == 2
                 try
                     opts = optimoptions('fmincon', 'OptimalityTolerance', tol, 'ConstraintTolerance', tol);
                     [~, res] = evalc('fmincon(@(x) dist_x0_sq(x), obj.x0, obj.aub, obj.bub, obj.aeq, obj.beq, obj.xl, obj.xu, @(x) nonlcon(x), opts)');
                     obj.x0 = res;
-                catch
+                catch err
+                    reason = err.message;
                 end
+            else
+                reason = 'lsqlin and fmincon of the Optimization Toolbox are not available';
             end
         end
     end

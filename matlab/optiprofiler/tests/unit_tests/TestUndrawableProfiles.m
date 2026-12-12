@@ -100,9 +100,8 @@ classdef TestUndrawableProfiles < matlab.unittest.TestCase
             benchmark({@TestUndrawableProfiles.toThreeTenths, @TestUndrawableProfiles.toAQuarter}, options);
             summary = dir(fullfile(options.savepath, '**', 'summary_*.pdf'));
             testCase.assertNumElements(summary, 1);
-            % README.txt wraps a long name over the first 33 columns of its following lines.
-            lines = splitlines(fileread(fullfile(summary.folder, 'README.txt')));
-            readme = strjoin(cellfun(@(line) strtrim(line(1:min(33, end))), lines, 'UniformOutput', false), '');
+            % A name stands whole in README.txt, also when it is longer than its column.
+            readme = fileread(fullfile(summary.folder, 'README.txt'));
             testCase.verifySubstring(readme, summary.name);
             for name = {'perf_hist.pdf', 'data_hist.pdf', 'log-ratio_hist.pdf', 'perf_out.pdf', 'data_out.pdf', 'log-ratio_out.pdf'}
                 testCase.verifyTrue(isfile(fullfile(summary.folder, name{1})), name{1});

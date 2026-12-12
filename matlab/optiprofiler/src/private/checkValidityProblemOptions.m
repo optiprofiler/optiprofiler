@@ -9,6 +9,14 @@ function problem_options = checkValidityProblemOptions(problem_options, profile_
                 "The option `plibs` should be a nonempty cell array of strings or chars, or a string array.");
         end
         problem_options.(ProblemOptionKey.PLIBS.value) = lower(problem_options.(ProblemOptionKey.PLIBS.value));
+        % A library listed twice would be solved twice, and its problems counted twice.
+        plibs = problem_options.(ProblemOptionKey.PLIBS.value);
+        [~, first] = unique(plibs, 'stable');
+        repeated = unique(plibs(setdiff(1:numel(plibs), first)), 'stable');
+        if ~isempty(repeated)
+            error("MATLAB:checkValidityProblemOptions:plibsNotUnique", ...
+                "The option `plibs` must list each problem library once, but the following libraries are given more than once: %s.", strjoin(reshape(repeated, 1, []), ', '));
+        end
 
         % Saved results can be labeled by any known library on every OS;
         % live resolution also checks the library's declared platforms.
@@ -42,10 +50,27 @@ function problem_options = checkValidityProblemOptions(problem_options, profile_
         else
             % Convert to lower case CHAR.
             problem_options.(ProblemOptionKey.PTYPE.value) = lower(char(problem_options.(ProblemOptionKey.PTYPE.value)));
+            % No type selects no problem.
+            if isempty(problem_options.(ProblemOptionKey.PTYPE.value))
+                error("MATLAB:checkValidityProblemOptions:ptypeEmpty", "The option `ptype` cannot be empty; it holds one or more of the letters 'u', 'b', 'l', 'n'.");
+            end
             % Check whether the problem type belongs to four types ('u', 'b', 'l', 'n') and their combinations.
             if ~all(ismember(problem_options.(ProblemOptionKey.PTYPE.value), 'ubln'))
                 error("MATLAB:checkValidityProblemOptions:ptypeNotubln", "The option `ptype` should be a string containing only 'u', 'b', 'l', 'n'.");
             end
+        end
+    end
+
+
+    % The bounds of the selection are compared with each other and with the sizes of the problems
+    % as doubles, whatever numeric class the user chose for them (int8(2), single(2), ...): MATLAB
+    % does not compare an int8 with a single. The checks below then see the same numbers.
+    bounds = {ProblemOptionKey.MINDIM.value, ProblemOptionKey.MAXDIM.value, ProblemOptionKey.MINB.value, ProblemOptionKey.MAXB.value, ...
+        ProblemOptionKey.MINLCON.value, ProblemOptionKey.MAXLCON.value, ProblemOptionKey.MINNLCON.value, ProblemOptionKey.MAXNLCON.value, ...
+        ProblemOptionKey.MINCON.value, ProblemOptionKey.MAXCON.value};
+    for i_bound = 1:numel(bounds)
+        if isfield(problem_options, bounds{i_bound}) && isnumeric(problem_options.(bounds{i_bound})) && isreal(problem_options.(bounds{i_bound}))
+            problem_options.(bounds{i_bound}) = double(problem_options.(bounds{i_bound}));
         end
     end
 

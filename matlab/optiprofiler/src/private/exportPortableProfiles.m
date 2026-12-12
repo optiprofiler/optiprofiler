@@ -4,9 +4,13 @@ function exportPortableProfiles(curves, solver_names, options, path_stamp)
         printOptiProfilerMessage('WARNING', ...
             'Portable SVG/HTML output uses its own style; native plot_options were not applied.');
     end
-    panels = struct('title', {}, 'xlabel', {}, 'ylabel', {}, 'curves', {}, 'labels', {}, 'note', {}, 'include_zero', {});
+    panels = struct('title', {}, 'xlabel', {}, 'ylabel', {}, 'curves', {}, 'labels', {}, 'note', {}, 'include_zero', {}, 'ylim', {});
     names = {'perf','data','log_ratio'};
-    labels = {'Performance profile','Data profile','Log-ratio profile'};
+    % The names of the files and of their folders are those of the PDF profiles.
+    file_names = {'perf','data','log-ratio'};
+    labels = {'performance profile','data profile','log-ratio profile'};
+    mode_labels = struct('hist','History-based','out','Output-based');
+    mode_folders = struct('hist','history-based','out','output-based');
     summarize = [options.(ProfileOptionKey.SUMMARIZE_PERFORMANCE_PROFILES.value), ...
         options.(ProfileOptionKey.SUMMARIZE_DATA_PROFILES.value), ...
         options.(ProfileOptionKey.SUMMARIZE_LOG_RATIO_PROFILES.value)];
@@ -31,16 +35,21 @@ function exportPortableProfiles(curves, solver_names, options, path_stamp)
                     end
                 end
                 if all(cellfun(@isempty,source)), continue; end
-                p = struct('title',sprintf('%s %s, tolerance 1e-%d',mode{1},labels{kind},i_tol), ...
+                % A profile is a proportion: its axis goes from 0 to 1, whatever the curves reach.
+                p = struct('title',sprintf('%s %s, tolerance 1e-%d',mode_labels.(mode{1}),labels{kind},i_tol), ...
                     'xlabel',xlabels{kind},'ylabel','Proportion solved', ...
-                    'curves',{source},'labels',{solver_names},'note','','include_zero',kind==3);
-                if kind==3, p.ylabel='log2(work solver 1 / work solver 2)'; end
+                    'curves',{source},'labels',{solver_names},'note','','include_zero',kind==3,'ylim',[0,1]);
+                if kind==3, p.ylabel='log2(work solver 1 / work solver 2)'; p.ylim=[]; end
                 % Summary options select panels exactly as in native figures;
                 % individual profiles still retain every computed curve.
                 if summarize(kind) && (strcmp(mode{1},'hist') || options.(ProfileOptionKey.SUMMARIZE_OUTPUT_BASED_PROFILES.value))
                     panels(end+1)=p; %#ok<AGROW>
                 end
-                writeCurveSvg(fullfile(path_stamp,sprintf('%s_%s_%d.svg',names{kind},mode{1},i_tol)),p,p.title);
+                % The single profiles go where the PDF profiles go, so that the folder of the
+                % experiment holds the summary and its README describes what is there.
+                folder = fullfile(path_stamp,'detailed_profiles',sprintf('%s_%s',file_names{kind},mode_folders.(mode{1})));
+                if ~isfolder(folder), mkdir(folder); end
+                writeCurveSvg(fullfile(folder,sprintf('%s_%s_%d.svg',file_names{kind},mode{1},i_tol)),p,p.title);
             end
         end
     end

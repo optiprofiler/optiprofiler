@@ -24,24 +24,19 @@ function addToReadme(path_readme, filename, description)
     end
 
     try
-        fid = fopen(path_readme, 'a');
-        
+        entry = '';
+
         % Wrap the description using textwrap
         wrapped_desc = textwrap({content_str}, desc_width);
         
-        % Manually wrap filename to ensure it breaks even without spaces
-        wrapped_filename = {};
+        % A name that is longer than its column is not divided (a name copied from the table must
+        % be the name of the file): it takes a line of its own, and its type and description
+        % follow on the next line.
         if length(filename) <= name_width
             wrapped_filename = {filename};
         else
-            current_str = filename;
-            while length(current_str) > name_width
-                wrapped_filename{end+1} = current_str(1:name_width);
-                current_str = current_str(name_width+1:end);
-            end
-            if ~isempty(current_str)
-                wrapped_filename{end+1} = current_str;
-            end
+            entry = sprintf('%s\n', filename);
+            wrapped_filename = {''};
         end
         
         n_lines = max(length(wrapped_filename), length(wrapped_desc));
@@ -67,9 +62,23 @@ function addToReadme(path_readme, filename, description)
             end
             
             format_str = sprintf('%%-%ds%%%ds%%-%ds%%%ds%%s\\n', name_width, gap, type_width, gap);
-            fprintf(fid, format_str, f_part, '', t_part, '', d_part);
+            entry = [entry, sprintf(format_str, f_part, '', t_part, '', d_part)]; %#ok<AGROW>
         end
 
+        % The table ends where the notes begin (see addNoteToReadme): a row written after a note goes
+        % above the notes, so that the table stays in one piece.
+        content = '';
+        if exist(path_readme, 'file') == 2
+            content = fileread(path_readme);
+        end
+        notes = strfind(content, sprintf('\n# Notes\n'));
+        if isempty(notes)
+            fid = fopen(path_readme, 'a');
+            fprintf(fid, '%s', entry);
+        else
+            fid = fopen(path_readme, 'w');
+            fprintf(fid, '%s', [content(1:notes(1) - 1), entry, content(notes(1):end)]);
+        end
         fclose(fid);
     catch
     end

@@ -1,6 +1,6 @@
-function guard = sessionStateGuard()
+function [guard, early_log] = sessionStateGuard()
 %SESSIONSTATEGUARD Restores the session state that benchmark changes.
-%   GUARD = SESSIONSTATEGUARD() records the caller's diary state, the root
+%   [GUARD, EARLY_LOG] = SESSIONSTATEGUARD() records the caller's diary state, the root
 %   defaults that benchmark sets and the MATLAB path. When GUARD is destroyed
 %   (the caller returns or raises), it closes the experiment diary and
 %   restores the caller's diary, restores those root defaults (removing a
@@ -10,9 +10,25 @@ function guard = sessionStateGuard()
 %   already on the path changes. Other path entries added in between, for
 %   example by a solver, are kept. The guard MUST remain a local variable of
 %   the caller.
+%
+%   What benchmark prints before the folder of the experiment exists (the
+%   checks of the options with their warnings, the information about a loaded
+%   experiment) belongs to the log file of the experiment as well. The guard
+%   therefore starts a temporary diary, EARLY_LOG, which startExperimentLog
+%   moves to the top of the log file. The guard removes the temporary file and
+%   appends its content to the caller's diary if that one was on, so that the
+%   caller's diary receives these messages as before.
 
     state.diary = get(0, 'Diary');
     state.diary_file = get(0, 'DiaryFile');
+    state.early_log = [tempname, '.txt'];
+    try
+        diary(state.early_log);
+    catch
+        % Without the temporary diary the log file starts where it used to.
+        state.early_log = '';
+    end
+    early_log = state.early_log;
     defaults = get(groot, 'default');
     state.default_names = {'defaultAxesFontSize', 'defaultAxesFontName'};
     state.default_set = isfield(defaults, state.default_names);
@@ -31,9 +47,26 @@ function restore(state)
         if ~strcmp(get(0, 'Diary'), state.diary) || ~strcmp(get(0, 'DiaryFile'), state.diary_file)
             diary('off');
             set(0, 'DiaryFile', state.diary_file);
+        end
+    catch
+    end
+    try
+        if ~isempty(state.early_log) && exist(state.early_log, 'file') == 2
             if strcmp(state.diary, 'on')
-                diary('on');
+                early_text = fileread(state.early_log);
+                fid = fopen(state.diary_file, 'a');
+                if fid >= 0
+                    fwrite(fid, early_text);
+                    fclose(fid);
+                end
             end
+            delete(state.early_log);
+        end
+    catch
+    end
+    try
+        if strcmp(state.diary, 'on') && ~strcmp(get(0, 'Diary'), 'on')
+            diary('on');
         end
     catch
     end
