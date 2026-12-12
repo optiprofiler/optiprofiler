@@ -904,6 +904,12 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
     feature_name = feature.name;
     problem_options = checkValidityProblemOptions(problem_options, profile_options);
     profile_options = checkValidityProfileOptions(solvers, profile_options);
+    if exist('problem', 'var') && ~isempty(fieldnames(problem_options)) ...
+            && ~(isfield(profile_options, ProfileOptionKey.SILENT.value) && profile_options.(ProfileOptionKey.SILENT.value))
+        % The options that select problems from libraries have nothing to select from: say so
+        % instead of accepting them silently.
+        warning("MATLAB:benchmark:OptionsNotAppliedWithProblem", "The solvers are run on the problem given by the option `problem` only, so the following options, which select problems from libraries, are not applied: %s.", strjoin(reshape(fieldnames(problem_options), 1, []), ', '));
+    end
 
     % Whether to load the existing results.
     is_load = isfield(profile_options, ProfileOptionKey.LOAD.value) && ~isempty(profile_options.(ProfileOptionKey.LOAD.value));
