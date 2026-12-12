@@ -154,7 +154,13 @@ classdef Problem < handle
 %         `aeq * x - beq`, `max(cub(x), 0)`, `ceq(x)`. A row `x` is used as
 %         the column `x(:)`, also for the `cub`/`ceq` calls.
 %       - project_x0: trying to project the initial guess `x0` onto the
-%         feasible region if it is not feasible (but it may fail).
+%         feasible region if it is not feasible (but it may fail). It
+%         returns an empty char when it projected the point (or had nothing
+%         to do), and otherwise the reason why it could not: apart from
+%         bound constraints and linear equalities, the projection needs
+%         lsqlin or fmincon of the Optimization Toolbox, which may be
+%         missing or whose licence may be unavailable. `x0` is then left
+%         as it is.
 %
 %   The constructor refuses malformed constraint data. Data assigned to an
 %   existing object, as in `p.xl = [Inf; Inf]`, are not checked at the
@@ -1084,8 +1090,10 @@ classdef Problem < handle
             end
         end
 
-        function project_x0(obj)
-            % Project the initial guess onto the feasible region.
+        function reason = project_x0(obj)
+            % Project the initial guess onto the feasible region. REASON is empty when the point
+            % was projected (or nothing was to be done) and otherwise says why it could not be.
+            reason = '';
             function val = dist_x0_sq(x)
                 val = norm(x - obj.x0)^2;
             end
@@ -1102,22 +1110,27 @@ classdef Problem < handle
                 try
                     [~, res] = evalc('lsqr(obj.aeq, obj.beq - obj.aeq * obj.x0, tol)');
                     obj.x0 = obj.x0 + res;
-                catch
+                catch err
+                    reason = err.message;
                 end
             elseif strcmp(obj.ptype, 'l') && exist('lsqlin') == 2
                 try
                     opts = optimoptions('lsqlin', 'OptimalityTolerance', tol, 'ConstraintTolerance', tol);
                     [~, res] = evalc('lsqlin(eye(obj.n), obj.x0, obj.aub, obj.bub, obj.aeq, obj.beq, obj.xl, obj.xu, obj.x0, opts)');
                     obj.x0 = res;
-                catch
+                catch err
+                    reason = err.message;
                 end
             elseif ~strcmp(obj.ptype, 'u') && exist('fmincon') == 2
                 try
                     opts = optimoptions('fmincon', 'OptimalityTolerance', tol, 'ConstraintTolerance', tol);
                     [~, res] = evalc('fmincon(@(x) dist_x0_sq(x), obj.x0, obj.aub, obj.bub, obj.aeq, obj.beq, obj.xl, obj.xu, @(x) nonlcon(x), opts)');
                     obj.x0 = res;
-                catch
+                catch err
+                    reason = err.message;
                 end
+            else
+                reason = 'lsqlin and fmincon of the Optimization Toolbox are not available';
             end
         end
     end

@@ -217,7 +217,10 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         routine used: for linear constraints the projected points of the
 %         two versions agree to about 1e-13, for nonlinear constraints only to
 %         about 1e-9 to 1e-8, and the runs that start from them can differ
-%         between the two versions accordingly.
+%         between the two versions accordingly. lsqlin and fmincon belong to
+%         the Optimization Toolbox: where they cannot be used (the toolbox is
+%         missing or its licence unavailable), the solvers start from the
+%         initial points of the problems, and a warning names the problems.
 %       - run_plain: whether to run an extra experiment with the 'plain'
 %         feature. Default is false.
 %       - savepath: the path to store the results. Default is 'pwd', the
@@ -1294,7 +1297,12 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             printSolverLogAliases(solver_names, profile_options_problem.solver_log_names);
         end
         if ~isempty(eval_report), eval_report.startNumerical(); end
-        result = solveOneProblem(solvers, problem, feature, problem.name, length(problem.name), profile_options_problem, true, path_hist_plots, ~isempty(eval_report), primary_plan);
+        [result, projection_failure] = solveOneProblem(solvers, problem, feature, problem.name, length(problem.name), profile_options_problem, true, path_hist_plots, ~isempty(eval_report), primary_plan);
+        if ~isempty(projection_failure)
+            % Not suppressed by `silent`: the solvers did not start where the call asked them to start.
+            printOptiProfilerMessage('WARNING', sprintf(['The initial point of the problem could not be projected onto the feasible region (option project_x0), ', ...
+                'so the solvers started from the initial point of the problem: %s'], projection_failure));
+        end
         if profile_options.(ProfileOptionKey.SILENT.value) && ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
             appendReferenceHistoryDiagnostics(path_log, result, 'user', 'primary');
         end

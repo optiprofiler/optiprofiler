@@ -1,4 +1,4 @@
-function result = solveOneProblem(solvers, problem, feature, problem_name, len_problem_names, profile_options, is_plot, path_hist_plots, capture_presentation, experiment_plan)
+function [result, projection_failure] = solveOneProblem(solvers, problem, feature, problem_name, len_problem_names, profile_options, is_plot, path_hist_plots, capture_presentation, experiment_plan)
 %SOLVEONEPROBLEM solves one problem with all the solvers in solvers list.
 %   The input is an ordinary Problem; one FeaturedProblem records each actual
 %   solver invocation. The controller supplies the already resolved role plan.
@@ -18,9 +18,16 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
         error("MATLAB:solveOneProblem:invalid_problem", "The problem provided is not a valid Problem object.\n");
     end
 
-    % Project the initial point if necessary.
+    % Project the initial point if necessary. When it cannot be done (the Optimization Toolbox, which
+    % provides lsqlin and fmincon, may be missing or its licence unavailable), the solvers start from
+    % the initial point of the problem, as before, and the caller says so: PROJECTION_FAILURE holds
+    % the reason.
+    projection_failure = '';
     if profile_options.(ProfileOptionKey.PROJECT_X0.value)
-        problem.project_x0;
+        projection_failure = problem.project_x0;
+        if ~isempty(projection_failure)
+            projection_failure = shortenMessageForLog(projection_failure);
+        end
     end
 
     % Solve the problem with each solver.
