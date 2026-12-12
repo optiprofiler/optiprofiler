@@ -55,7 +55,8 @@ OptiProfiler
                 fun, x0, method="Powell").x
 
         if __name__ == "__main__":
-            scores, _, _ = benchmark([bfgs, powell])
+            scores, _, _ = benchmark(
+                [bfgs, powell])
             print(scores)</code></pre>
             </div>
         </div>
