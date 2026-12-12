@@ -107,3 +107,29 @@ def test_report_has_an_empty_section_without_stopped_runs(tmp_path, library):
     listed = sections(experiment)
     assert listed[ABNORMAL][0] == ['breaks']
     assert listed[STOPPED][0] == [] and 'This part is empty.' in listed[STOPPED][1]
+
+
+def test_a_run_ended_at_twice_the_budget_is_not_announced_as_an_error(tmp_path, capsys, library):
+    # P has two variables and Q three: with max_eval_factor=3 the budgets are 6 and 9 evaluations.
+    benchmark([never_stops, breaks, handles_the_stop, halves], plibs=['limit_library'], custom_problem_libs_path=library,
+              max_eval_factor=3, n_jobs=1, max_tol_order=1, score_only=True, savepath=str(tmp_path))
+    printed = ' '.join(capsys.readouterr().out.split())
+    # Each such run is a line of information that says what happened ...
+    assert ('[INFO ] never_stops did not stop within the budget on P (run 1/1): OptiProfiler ended the run after 12 '
+            'evaluations, two times the budget of 6.') in printed
+    assert 'never_stops did not stop within the budget on Q (run 1/1): OptiProfiler ended the run after 18 evaluations' in printed
+    assert 'An error occurred while solving P with never_stops' not in printed
+    # ... and the library gets one warning that says what it means and what to do.
+    assert printed.count('solver runs on the problems of "limit_library" did not stop within the budget') == 1
+    assert ('[WARNING] 2 of the 8 solver runs on the problems of "limit_library" did not stop within the budget of '
+            'max_eval_factor * n = 3 * n evaluations and were ended by OptiProfiler at two times the budget.') in printed
+    assert 'such a run has no output, so it never passes the output-based test' in printed
+    # A solver that fails by itself is still reported as an error, and a solver that handles the stop is not concerned.
+    assert 'An error occurred while solving P with breaks (run 1/1): the solver broke down' in printed
+    assert 'handles_the_stop did not stop' not in printed
+
+
+def test_no_warning_about_the_budget_without_a_run_ended_by_it(tmp_path, capsys, library):
+    benchmark([halves, breaks], plibs=['limit_library'], custom_problem_libs_path=library, max_eval_factor=3, n_jobs=1,
+              max_tol_order=1, score_only=True, savepath=str(tmp_path))
+    assert 'did not stop within the budget' not in capsys.readouterr().out
