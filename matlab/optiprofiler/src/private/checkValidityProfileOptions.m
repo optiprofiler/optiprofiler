@@ -11,6 +11,7 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
         if ~isintegerscalar(profile_options.(ProfileOptionKey.N_RUNS.value)) || profile_options.(ProfileOptionKey.N_RUNS.value) <= 0
             error('MATLAB:checkValidityProfileOptions:n_runsNotValid', 'The option `n_runs` must be a positive integer.');
         end
+        profile_options.(ProfileOptionKey.N_RUNS.value) = double(profile_options.(ProfileOptionKey.N_RUNS.value));
     end
 
     % Judge whether profile_options.n_jobs is a integer greater than or equal to 1. If it is smaller than 1, set it to 1 and print a message.
@@ -21,6 +22,7 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
             profile_options.(ProfileOptionKey.N_JOBS.value) = 1;
             printOptiProfilerMessage('WARNING', 'The option `n_jobs` is set to 1 because it cannot be smaller than 1.');
         end
+        profile_options.(ProfileOptionKey.N_JOBS.value) = double(profile_options.(ProfileOptionKey.N_JOBS.value));
     end
 
 
@@ -29,6 +31,7 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
         if ~isintegerscalar(profile_options.(ProfileOptionKey.SEED.value)) || profile_options.(ProfileOptionKey.SEED.value) < 0
             error("MATLAB:checkValidityProfileOptions:seedNotValid", "The option `seed` should be a nonnegative integer.");
         end
+        profile_options.(ProfileOptionKey.SEED.value) = double(profile_options.(ProfileOptionKey.SEED.value));
     end
 
 
@@ -39,6 +42,11 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
             error("MATLAB:checkValidityProfileOptions:benchmark_idNotValid", "The option `benchmark_id` should be a char or a string satisfying the strict file name requirements (only containing letters, numbers, underscores, hyphens, and dots).");
         end
         profile_options.(ProfileOptionKey.BENCHMARK_ID.value) = char(profile_options.(ProfileOptionKey.BENCHMARK_ID.value));
+        % The option names a folder inside `savepath` ('.' is `savepath` itself). A file system
+        % does not take a name of more than 255 characters.
+        if numel(profile_options.(ProfileOptionKey.BENCHMARK_ID.value)) > 255
+            error("MATLAB:checkValidityProfileOptions:benchmark_idTooLong", "The option `benchmark_id` is the name of a folder and cannot have more than 255 characters (it has %d).", numel(profile_options.(ProfileOptionKey.BENCHMARK_ID.value)));
+        end
     end
 
 
@@ -52,6 +60,10 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
             profile_options.(ProfileOptionKey.SOLVER_NAMES.value), 'UniformOutput', false);
         if ~isempty(solvers) && numel(profile_options.(ProfileOptionKey.SOLVER_NAMES.value)) ~= 0 && numel(profile_options.(ProfileOptionKey.SOLVER_NAMES.value)) ~= numel(solvers)
             error("MATLAB:checkValidityProfileOptions:solver_namesAndsolversLengthNotSame", "The number of elements in the option `solver_names` must equal the number of solvers.");
+        end
+        % A name without any visible character leaves a curve without a label in the legends.
+        if any(cellfun(@(name) isempty(strtrim(name)), profile_options.(ProfileOptionKey.SOLVER_NAMES.value)))
+            error("MATLAB:checkValidityProfileOptions:solver_namesEmptyName", "The option `solver_names` must give each solver a name that is not empty.");
         end
         % Two solvers with one name cannot be told apart in the legends, in the report or in the
         % saved data.
@@ -105,16 +117,34 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
     end
 
 
-    % Judge whether profile_options.savepath is a string and exists. If not exists, create it.
+    % Judge whether profile_options.savepath is a path that is, or can become, a folder. The folder
+    % is created when the experiment starts, so that a call rejected by a later check leaves nothing
+    % behind. What can be known now is checked now: the path, or its nearest existing parent, must
+    % be a folder.
     if isfield(profile_options, ProfileOptionKey.SAVEPATH.value)
         if ~isScalarText(profile_options.(ProfileOptionKey.SAVEPATH.value))
             error("MATLAB:checkValidityProfileOptions:savepathNotValid", "The option `savepath` should be a char or a string.");
         end
         profile_options.(ProfileOptionKey.SAVEPATH.value) = char(profile_options.(ProfileOptionKey.SAVEPATH.value));
-        if ~exist(profile_options.(ProfileOptionKey.SAVEPATH.value), 'dir')
-            status = mkdir(profile_options.(ProfileOptionKey.SAVEPATH.value));
-            if ~status
-                error("MATLAB:checkValidityProfileOptions:savepathNotExist", "The option `savepath` does not exist and cannot be created.");
+        given_path = profile_options.(ProfileOptionKey.SAVEPATH.value);
+        if isempty(strtrim(given_path))
+            error("MATLAB:checkValidityProfileOptions:savepathNotValid", "The option `savepath` cannot be empty.");
+        end
+        existing = given_path;
+        while ~isfolder(existing) && ~isfile(existing)
+            parent = fileparts(existing);
+            if isempty(parent) || strcmp(parent, existing)
+                % A relative path below the current folder, or the root of a drive that is not there.
+                existing = '';
+                break;
+            end
+            existing = parent;
+        end
+        if ~isempty(existing) && ~isfolder(existing)
+            if strcmp(existing, given_path)
+                error("MATLAB:checkValidityProfileOptions:savepathNotFolder", "The option `savepath` is not a folder: %s", given_path);
+            else
+                error("MATLAB:checkValidityProfileOptions:savepathNotFolder", "The option `savepath` cannot be created, because %s is not a folder: %s", existing, given_path);
             end
         end
     end
@@ -125,6 +155,8 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
         if ~isintegerscalar(profile_options.(ProfileOptionKey.MAX_TOL_ORDER.value)) || profile_options.(ProfileOptionKey.MAX_TOL_ORDER.value) <= 0 || profile_options.(ProfileOptionKey.MAX_TOL_ORDER.value) > 16
             error("MATLAB:checkValidityProfileOptions:max_tol_orderNotValid", "The option `max_tol_order` should be a positive integer smaller than or equal to 16.");
         end
+        % An integer of another class (int8(2), ...) would fail later in the powers of ten.
+        profile_options.(ProfileOptionKey.MAX_TOL_ORDER.value) = double(profile_options.(ProfileOptionKey.MAX_TOL_ORDER.value));
     end
 
 
@@ -133,6 +165,7 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
         if ~isrealscalar(profile_options.(ProfileOptionKey.MAX_EVAL_FACTOR.value)) || ~isfinite(profile_options.(ProfileOptionKey.MAX_EVAL_FACTOR.value)) || profile_options.(ProfileOptionKey.MAX_EVAL_FACTOR.value) <= 0
             error("MATLAB:checkValidityProfileOptions:max_eval_factorNotValid", "The option `max_eval_factor` should be a finite positive real number.");
         end
+        profile_options.(ProfileOptionKey.MAX_EVAL_FACTOR.value) = double(profile_options.(ProfileOptionKey.MAX_EVAL_FACTOR.value));
     end
 
 
@@ -229,6 +262,7 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
         if ~isintegerscalar(profile_options.(ProfileOptionKey.SOLVER_VERBOSE.value)) || ~ismember(profile_options.(ProfileOptionKey.SOLVER_VERBOSE.value), [0, 1, 2])
             error("MATLAB:checkValidityProfileOptions:solver_verboseNotValid", "The option `solver_verbose` should be either 0, 1, or 2.");
         end
+        profile_options.(ProfileOptionKey.SOLVER_VERBOSE.value) = double(profile_options.(ProfileOptionKey.SOLVER_VERBOSE.value));
         if isfield(profile_options, ProfileOptionKey.SILENT.value) && profile_options.(ProfileOptionKey.SILENT.value) ...
                 && profile_options.(ProfileOptionKey.SOLVER_VERBOSE.value) ~= 0
             warning("MATLAB:checkValidityProfileOptions:solver_verboseSetToZero", "The option `solver_verbose` will be set to 0 because silent is true.");
@@ -289,9 +323,16 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
         % The solvers are loaded in the order given, as in Python. Sorting the indices (`unique`) would give
         % the scores, the curves and `solver_names` to other solvers than the caller asked for.
         solvers_to_load = profile_options.(ProfileOptionKey.SOLVERS_TO_LOAD.value);
-        if ~isintegervector(solvers_to_load) || any(solvers_to_load < 1) || numel(solvers_to_load) < 2 || numel(unique(solvers_to_load)) ~= numel(solvers_to_load)
+        if ~isnumeric(solvers_to_load) || ~isintegervector(solvers_to_load) || any(solvers_to_load < 1) || numel(solvers_to_load) < 2
             error("MATLAB:checkValidityProfileOptions:solvers_to_loadNotValid", "The option `solvers_to_load` should be a vector of different integers greater than or equal to 1. At least two indices should be provided.");
         end
+        solvers_to_load = double(solvers_to_load);
+        [~, first] = unique(solvers_to_load, 'stable');
+        repeated = unique(solvers_to_load(setdiff(1:numel(solvers_to_load), first)), 'stable');
+        if ~isempty(repeated)
+            error("MATLAB:checkValidityProfileOptions:solvers_to_loadNotValid", "The option `solvers_to_load` should be a vector of different integers greater than or equal to 1, but the following indices are given more than once: %s.", strjoin(arrayfun(@(index) sprintf('%d', index), reshape(repeated, 1, []), 'UniformOutput', false), ', '));
+        end
+        profile_options.(ProfileOptionKey.SOLVERS_TO_LOAD.value) = solvers_to_load;
         if isfield(profile_options, ProfileOptionKey.SOLVER_NAMES.value)
             if numel(profile_options.(ProfileOptionKey.SOLVERS_TO_LOAD.value)) ~= numel(profile_options.(ProfileOptionKey.SOLVER_NAMES.value))
                 error("MATLAB:checkValidityProfileOptions:solvers_to_loadAndsolver_namesLengthNotSame", "The option `solvers_to_load` should have the same length as the option `solver_names`.");
@@ -304,6 +345,10 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
     if isfield(profile_options, ProfileOptionKey.LINE_COLORS.value)
         % If it is a cell array of strings, check whether each string is a valid color short name.
         if iscell(profile_options.(ProfileOptionKey.LINE_COLORS.value))
+            % An empty cell passed the check of its elements and left the figures without a colour.
+            if isempty(profile_options.(ProfileOptionKey.LINE_COLORS.value))
+                error("MATLAB:checkValidityProfileOptions:line_colorsEmpty", "The option `line_colors` cannot be empty.");
+            end
             % Convert it to a row cell array of strings.
             if size(profile_options.(ProfileOptionKey.LINE_COLORS.value), 1) > 1
                 profile_options.(ProfileOptionKey.LINE_COLORS.value) = profile_options.(ProfileOptionKey.LINE_COLORS.value)';
@@ -317,7 +362,7 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
             profile_options.(ProfileOptionKey.LINE_COLORS.value) = cell2mat(profile_options.(ProfileOptionKey.LINE_COLORS.value)');
         % If it is a matrix, check whether each row is an RGB triplet.
         elseif isnumeric(profile_options.(ProfileOptionKey.LINE_COLORS.value))
-            if size(profile_options.(ProfileOptionKey.LINE_COLORS.value), 2) ~= 3 || ~all(all(profile_options.(ProfileOptionKey.LINE_COLORS.value) >= 0 & profile_options.(ProfileOptionKey.LINE_COLORS.value) <= 1))
+            if size(profile_options.(ProfileOptionKey.LINE_COLORS.value), 2) ~= 3 || isempty(profile_options.(ProfileOptionKey.LINE_COLORS.value)) || ~all(all(profile_options.(ProfileOptionKey.LINE_COLORS.value) >= 0 & profile_options.(ProfileOptionKey.LINE_COLORS.value) <= 1))
                 error("MATLAB:checkValidityProfileOptions:line_colorsMatrixNotValid", "The option `line_colors` should be a matrix whose rows are RGB triplets when it is a matrix.");
             end
         else
@@ -335,6 +380,9 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
         ':', ':o', ':+', ':*', ':.', ':x', ':s', ':d', ':^', ':v', ':>', ':<', ':p', ':h', 'o:', '+:', '*:', '.:', 'x:', 's:', 'd:', '^:', 'v:', '>:', '<:', 'p:', 'h:',...
         '--', '--o', '--+', '--*', '--.', '--x', '--s', '--d', '--^', '--v', '-->', '--<', '--p', '--h', 'o--', '+--', '*--', '.--', 'x--', 's--', 'd--', '^--', 'v--', '>--', '<--', 'p--', 'h--'...
         };
+        if iscell(profile_options.(ProfileOptionKey.LINE_STYLES.value)) && isempty(profile_options.(ProfileOptionKey.LINE_STYLES.value))
+            error("MATLAB:checkValidityProfileOptions:line_stylesEmpty", "The option `line_styles` cannot be empty.");
+        end
         if ~iscell(profile_options.(ProfileOptionKey.LINE_STYLES.value)) || ~all(cellfun(@(x) isScalarText(x) && ismember(x, valid_line_style_marker_combinations), profile_options.(ProfileOptionKey.LINE_STYLES.value)))
             error("MATLAB:checkValidityProfileOptions:line_stylesNotValid", "The option `line_styles` should be a cell array of chars or strings that are the combinations of line styles ('-', '-.', ':', '--') and markers ('none', 'o', '+', '*', '.', 'x', 's', 'd', '^', 'v', '>', '<', 'p', 'h').");
         end
@@ -345,11 +393,19 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
     end
 
 
-    % Judge whether profile_options.line_widths is a positive scalar or vector.
+    % Judge whether profile_options.line_widths is a positive scalar or vector. A width that is
+    % empty or not finite cannot be drawn, and MATLAB ends abruptly when it is asked to draw a line
+    % of an astronomical width (2^70 points did it): widths are in points, and no page is wider
+    % than a few thousand of them.
     if isfield(profile_options, ProfileOptionKey.LINE_WIDTHS.value)
-        if ~isrealvector(profile_options.(ProfileOptionKey.LINE_WIDTHS.value)) || any(profile_options.(ProfileOptionKey.LINE_WIDTHS.value) <= 0)
-            error("MATLAB:checkValidityProfileOptions:line_widthsNotValid", "The option `line_widths` should be a positive scalar or vector.");
+        line_widths = profile_options.(ProfileOptionKey.LINE_WIDTHS.value);
+        if ~isnumeric(line_widths) || isempty(line_widths) || ~isrealvector(line_widths) || ~all(isfinite(line_widths)) || any(line_widths <= 0)
+            error("MATLAB:checkValidityProfileOptions:line_widthsNotValid", "The option `line_widths` should be a positive finite scalar or vector.");
         end
+        if any(line_widths > 1000)
+            error("MATLAB:checkValidityProfileOptions:line_widthsTooLarge", "The option `line_widths` gives the widths of the lines in points and cannot be larger than 1000 (it holds %g).", max(line_widths));
+        end
+        profile_options.(ProfileOptionKey.LINE_WIDTHS.value) = double(line_widths);
     end
 
 
@@ -357,6 +413,10 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
     if isfield(profile_options, ProfileOptionKey.BAR_COLORS.value)
         % If it is a cell array of strings, check whether each string is a valid color short name.
         if iscell(profile_options.(ProfileOptionKey.BAR_COLORS.value))
+            % An empty cell passed the check of its elements and left the figures without a colour.
+            if isempty(profile_options.(ProfileOptionKey.BAR_COLORS.value))
+                error("MATLAB:checkValidityProfileOptions:bar_colorsEmpty", "The option `bar_colors` cannot be empty.");
+            end
             % Convert it to a row cell array of strings.
             if size(profile_options.(ProfileOptionKey.BAR_COLORS.value), 1) > 1
                 profile_options.(ProfileOptionKey.BAR_COLORS.value) = profile_options.(ProfileOptionKey.BAR_COLORS.value)';
@@ -370,7 +430,7 @@ function profile_options = checkValidityProfileOptions(solvers, profile_options)
             profile_options.(ProfileOptionKey.BAR_COLORS.value) = cell2mat(profile_options.(ProfileOptionKey.BAR_COLORS.value)');
         % If it is a matrix, check whether each row is an RGB triplet.
         elseif isnumeric(profile_options.(ProfileOptionKey.BAR_COLORS.value))
-            if size(profile_options.(ProfileOptionKey.BAR_COLORS.value), 2) ~= 3 || ~all(all(profile_options.(ProfileOptionKey.BAR_COLORS.value) >= 0 & profile_options.(ProfileOptionKey.BAR_COLORS.value) <= 1))
+            if size(profile_options.(ProfileOptionKey.BAR_COLORS.value), 2) ~= 3 || isempty(profile_options.(ProfileOptionKey.BAR_COLORS.value)) || ~all(all(profile_options.(ProfileOptionKey.BAR_COLORS.value) >= 0 & profile_options.(ProfileOptionKey.BAR_COLORS.value) <= 1))
                 error("MATLAB:checkValidityProfileOptions:bar_colorsMatrixNotValid", "The option `bar_colors` should be a matrix whose rows are RGB triplets when it is a matrix.");
             end
         else

@@ -453,6 +453,8 @@ classdef FeaturedProblem < Problem
                 return
             end
 
+            x = obj.solverPoint(x, 'fun');
+
             % Generate the affine transformation.
             [A, b] = obj.kernel.modifier_affine(obj.seed, obj.problem);
 
@@ -523,6 +525,8 @@ classdef FeaturedProblem < Problem
                 return
             end
 
+            x = obj.solverPoint(x, 'cub');
+
             % Generate the affine transformation.
             [A, b] = obj.kernel.modifier_affine(obj.seed, obj.problem);
 
@@ -588,6 +592,8 @@ classdef FeaturedProblem < Problem
                 end
                 return
             end
+
+            x = obj.solverPoint(x, 'ceq');
 
             % Generate the affine transformation.
             [A, b] = obj.kernel.modifier_affine(obj.seed, obj.problem);
@@ -772,6 +778,18 @@ classdef FeaturedProblem < Problem
     end
 
     methods (Access = private)
+        function x = solverPoint(obj, x, method)
+            % The point at which a solver asks for fun, cub or ceq, as a column. A point of
+            % another size failed in the product with the matrix of the change of variables
+            % ("Incorrect dimensions for matrix multiplication"), which told the author of the
+            % solver nothing about the point.
+            if ~(isnumeric(x) && isreal(x) && isvector(x) && numel(x) == obj.n)
+                error(sprintf('MATLAB:FeaturedProblem:%sInvalidPoint', method), ...
+                    'The point given to `%s` must be a real vector with %d entries (the number of variables of the problem), not a value of class %s and size %s.', ...
+                    method, obj.n, class(x), mat2str(size(x)));
+            end
+            x = x(:);
+        end
         function recordHistoryFailure(obj, err)
             % Keep the first cause even when solver execution disables warnings.
             if isempty(obj.reference_history_failure)
