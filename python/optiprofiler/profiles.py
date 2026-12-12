@@ -794,7 +794,8 @@ def _benchmark(
     silent : bool, optional
         Whether to suppress the information about the progress. With True,
         no progress information is printed, also when loading saved
-        results, and 'solver_verbose' is 0. Default is False.
+        results, and 'solver_verbose' is 0; ``test_log/log.txt``, which
+        records what is printed, receives none either. Default is False.
     solver_isrand : list of bool, optional
         Whether each solver is randomized. Default is False for every solver.
         If one of them is True and 'n_runs' is not given, 5 runs are used.
