@@ -19,7 +19,52 @@ function placeSolverLegend(ax, n_solvers, default_location)
             lgd.FontSize = 6;
         end
     else
-        legend(ax, 'Location', chooseLegendLocation(ax, default_location), 'Interpreter', 'latex');
+        lgd = legend(ax, 'Location', chooseLegendLocation(ax, default_location), 'Interpreter', 'latex');
+        fitLegendToPanel(ax, lgd);
+    end
+end
+
+
+function fitLegendToPanel(ax, lgd)
+%FITLEGENDTOPANEL writes the names of a legend inside a panel in the size of the tick labels, long names smaller.
+%   MATLAB writes a legend at nine tenths of the font size of its axes, which made the names of
+%   the solvers the smallest text of a page; they get the size of the tick labels. The width of
+%   a text is not known before the figure is rendered, so it is estimated as 0.6 times the font
+%   size for each character that a name shows (as for the names of a log-ratio profile), and 40
+%   points are counted for the sample of the line and the frame. As in the Python package, a
+%   legend that would take more than 65 % of the width of the panel is written smaller, down to
+%   7 points, and at 7 points it may take the width of the panel. Names that are still too long
+%   are written at 6 points at the least: a PDF file of MATLAB does not show LaTeX text of less
+%   than about 4 points as the figure holds it (the frame of the legend then leaves the page).
+%   A name that does not fit at 6 points is shown as its beginning and its end around three
+%   dots. A font size given through plot_options is applied later and replaces this one.
+
+    max_share = 0.65;
+    comfortable_size = 7;
+    smallest_size = 6;
+    sample_width = 40;
+    character_width = 0.6;
+    try
+        font_size = get(ax, 'FontSize');
+        position = getpixelposition(ax);
+        panel_width = position(3) * 72 / get(groot, 'ScreenPixelsPerInch');
+        names = reshape(cellstr(get(lgd, 'String')), 1, []);
+        [~, n_characters] = cellfun(@shortenNameForFigure, names, 'UniformOutput', false);
+        longest = max([1, n_characters{:}]);
+        if sample_width + character_width * longest * font_size > max_share * panel_width
+            font_size = max((max_share * panel_width - sample_width) / (character_width * longest), min(font_size, comfortable_size));
+            text_width = 0.96 * panel_width - sample_width;
+            if character_width * longest * font_size > text_width
+                font_size = max(text_width / (character_width * longest), min(font_size, smallest_size));
+                room = floor(text_width / (character_width * font_size) + 1e-9);
+                if longest > room
+                    set(lgd, 'String', cellfun(@(name) shortenNameForFigure(name, room), names, 'UniformOutput', false));
+                end
+            end
+        end
+        set(lgd, 'FontSize', font_size);
+    catch
+        % A panel without any curve has no legend to size; the figure is drawn as before.
     end
 end
 
