@@ -1709,6 +1709,18 @@ def _benchmark(
             if results_plib is None:
                 continue
 
+            # A solver that does not stop within the budget is ended at two times the budget.
+            # Say once what that means, instead of a warning for each such run.
+            limit_stops = np.asarray(results_plib.get('solver_evaluation_limit_stops', False))
+            if np.any(limit_stops) and not profile_options[ProfileOption.SILENT]:
+                factor = profile_options[ProfileOption.MAX_EVAL_FACTOR]
+                logger.warning(
+                    f'{int(np.sum(limit_stops))} of the {limit_stops.size} solver runs on the problems of "{plib}" did not '
+                    f'stop within the budget of max_eval_factor * n = {factor:g} * n evaluations and were ended by '
+                    'OptiProfiler at two times the budget. Their histories are kept; such a run has no output, so it '
+                    'never passes the output-based test. To avoid this, let the solvers use at most the budget'
+                    + ('.' if profile_options[ProfileOption.SCORE_ONLY] else '; the runs are listed in report.txt.'))
+
             # Compute the merit values.
             merit_fun = profile_options[ProfileOption.MERIT_FUN]
             if report is not None:
@@ -3322,10 +3334,19 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                         solver_evaluation_limit_stops[i_solver, i_run] = bool(
                             getattr(featured_problem, '_evaluation_limit_reached', False))
                         if profile_options[ProfileOption.SOLVER_VERBOSE] >= 1:
-                            logger.warning(
-                                f'An error occurred while solving {problem_name} with {solver_log_names[i_solver]} '
-                                f'(run {i_run + 1}/{real_n_runs[i_solver]}): {_shorten_log_message(exc)}'
-                            )
+                            if solver_evaluation_limit_stops[i_solver, i_run]:
+                                # Not a failure of the solver, and not worth a warning for each run:
+                                # the library that is being solved gets one warning for all of them.
+                                logger.info(
+                                    f'{solver_log_names[i_solver]} did not stop within the budget on {problem_name} '
+                                    f'(run {i_run + 1}/{real_n_runs[i_solver]}): OptiProfiler ended the run after '
+                                    f'{2 * max_eval} evaluations, two times the budget of {max_eval}.'
+                                )
+                            else:
+                                logger.warning(
+                                    f'An error occurred while solving {problem_name} with {solver_log_names[i_solver]} '
+                                    f'(run {i_run + 1}/{real_n_runs[i_solver]}): {_shorten_log_message(exc)}'
+                                )
 
                     # Mirror MATLAB's ``if isempty(x)`` guard: when the
                     # solver did not raise but returned ``None`` or an
