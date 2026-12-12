@@ -3415,24 +3415,23 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                             f"(run {i_run + 1:2d}/{real_n_runs[i_solver]:2d}) (in {computation_time[i_solver, i_run]:.2f} seconds)."
                         )
 
-                        if problem_type == 'u':
-                            logger.info(
-                                f"Output result for {problem_name:<{len_problem_names}} with {solver_log_names[i_solver]:<{len_solver_log_names}} "
-                                f"(run {i_run + 1:2d}/{real_n_runs[i_solver]:2d}): f = {fun_out[i_solver, i_run]:10.4e}."
-                            )
-                            logger.info(
-                                f"Best   result for {problem_name:<{len_problem_names}} with {solver_log_names[i_solver]:<{len_solver_log_names}} "
-                                f"(run {i_run + 1:2d}/{real_n_runs[i_solver]:2d}): f = {fun_min:10.4e}."
-                            )
-                        else:
-                            logger.info(
-                                f"Output result for {problem_name:<{len_problem_names}} with {solver_log_names[i_solver]:<{len_solver_log_names}} "
-                                f"(run {i_run + 1:2d}/{real_n_runs[i_solver]:2d}): f = {fun_out[i_solver, i_run]:10.4e}, maxcv = {maxcv_out[i_solver, i_run]:10.4e}."
-                            )
-                            logger.info(
-                                f"Best   result for {problem_name:<{len_problem_names}} with {solver_log_names[i_solver]:<{len_solver_log_names}} "
-                                f"(run {i_run + 1:2d}/{real_n_runs[i_solver]:2d}): f = {fun_min:10.4e}, maxcv = {maxcv_min:10.4e}."
-                            )
+                        # A run without a point of the solver (it raised an error, was ended at the
+                        # limit, or returned nothing) is recorded at the initial point: the log says
+                        # so instead of presenting that value as the output of the solver. A run
+                        # without any evaluation has no best value.
+                        run_label = (f"{problem_name:<{len_problem_names}} with {solver_log_names[i_solver]:<{len_solver_log_names}} "
+                                     f"(run {i_run + 1:2d}/{real_n_runs[i_solver]:2d})")
+                        output_values = f"f = {fun_out[i_solver, i_run]:10.4e}"
+                        best_values = f"f = {fun_min:10.4e}"
+                        if problem_type != 'u':
+                            output_values += f", maxcv = {maxcv_out[i_solver, i_run]:10.4e}"
+                            best_values += f", maxcv = {maxcv_min:10.4e}"
+                        if solver_output_fallbacks[i_solver, i_run]:
+                            output_values = f"none, the initial point is recorded instead: {output_values}"
+                        if fun_hist.size == 0:
+                            best_values = "none, no point was evaluated"
+                        logger.info(f"Output result for {run_label}: {output_values}.")
+                        logger.info(f"Best   result for {run_label}: {best_values}.")
                 except Exception as exc:
                     if profile_options[ProfileOption.SOLVER_VERBOSE] >= 1:
                         logger.warning(
