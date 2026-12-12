@@ -22,7 +22,7 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.backends import backend_pdf
 
-from ._parallel import reject_worker_bootstrap_call, run_tasks, worker_main_available, WorkerArgumentPickler
+from ._parallel import reject_worker_bootstrap_call, run_tasks, worker_main_available, UnguardedScriptError, WorkerArgumentPickler
 from .metadata import credential_free_name
 from .opclasses import Feature, Problem, FeaturedProblem, _check_problem_constraints
 from .plib_config import _resolve_plib_options
@@ -1685,8 +1685,25 @@ def _benchmark(
             is_plot_parallel = profile_options[ProfileOption.DRAW_HIST_PLOTS] == 'parallel'
 
             # Solve all the problems from the current problem library with the specified options and get the computation results.
-            results_plib = _solve_all_problems(solvers, plib, feature, primary_plan, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue, input_route=feature_input, feature_stamp_origin=feature_stamp_origin,
-                                              _selected=n_selected, **({'_report': report} if report is not None else {}))
+            try:
+                results_plib = _solve_all_problems(solvers, plib, feature, primary_plan, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue, input_route=feature_input, feature_stamp_origin=feature_stamp_origin,
+                                                  _selected=n_selected, **({'_report': report} if report is not None else {}))
+            except UnguardedScriptError:
+                # The workers could not start (the script has no `if __name__ == '__main__':`
+                # guard), so nothing was solved. The folder that this call created for the
+                # experiment holds no result: do not leave it behind, nor the folder of the
+                # benchmark if this call created it.
+                _close_logging_resources(logging_resources, aborting=True)
+                if not profile_options[ProfileOption.SCORE_ONLY]:
+                    if report is not None:
+                        report.forget_output_directory()
+                    shutil.rmtree(path_stamp, ignore_errors=True)
+                    if not path_out_existed:
+                        try:
+                            path_out.rmdir()
+                        except OSError:
+                            pass
+                raise
 
             # If there are no problems selected or solved, skip the rest of the code, and continue to the next library.
             if results_plib is None:
