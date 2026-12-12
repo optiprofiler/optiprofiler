@@ -117,7 +117,7 @@ def smoke(output, jobs, bundled):
         os.chdir(root)
         loaded = benchmark(None, load='latest', benchmark_id='installed', savepath=str(root),
                            score_only=True, silent=True, draw_hist_plots='none',
-                           max_tol_order=2, max_eval_factor=20, run_plain=True,
+                           max_tol_order=2, run_plain=True,
                            report_path=loaded_path)
     finally:
         os.chdir(previous_cwd)
