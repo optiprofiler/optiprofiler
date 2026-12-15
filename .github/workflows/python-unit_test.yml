@@ -21,6 +21,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python-version: ['3.8', '3.9', '3.10', '3.11', '3.12']
+        # The two newest interpreters are tested on Ubuntu only: the pure-Python package does
+        # not differ between the systems there, and the macOS runners are few.
+        include:
+          - os: ubuntu-latest
+            python-version: '3.13'
+          - os: ubuntu-latest
+            python-version: '3.14'
 
     steps:
       - name: Checkout repository

@@ -30,7 +30,12 @@ jobs:
         id: spelling
         uses: check-spelling/check-spelling@v0.0.26
         with:
-          suppress_push_for_open_pull_request: ${{ github.actor != 'dependabot[bot]' && 1 }}
+          # Every push is checked, also to a branch that has an open pull request. check-spelling
+          # can leave such a push to the run of the pull_request_target event, but those runs
+          # ended in a start-up failure for the pull requests of December 2026 (#64, #65, #66),
+          # so that a commit pushed to an open pull request was not checked at all. When those
+          # runs start again, this can be 1 again for every actor but dependabot[bot].
+          suppress_push_for_open_pull_request: 0
           checkout: true
           check_file_names: 1
           spell_check_this: check-spelling/spell-check-this@prerelease
