@@ -1,6 +1,6 @@
 import os
 import re
-import glob
+import fnmatch
 import datetime
 import json
 import numpy as np
@@ -33,22 +33,26 @@ def search_in_dir(current_path: str, pattern: str, max_depth: int, current_depth
     if current_depth > max_depth:
         return files  # Stop searching deeper
     
-    # Get files in the current directory matching the pattern
-    matched_files = glob.glob(os.path.join(current_path, pattern))
-    for file_path in matched_files:
-        if os.path.isfile(file_path):
+    # The names are compared with the pattern one by one. A pattern joined to the path (glob) would
+    # also read the path as a pattern, and a folder such as "results [v1]" would match nothing.
+    try:
+        items = os.listdir(current_path)
+    except OSError:
+        # A folder that cannot be read holds nothing that could be loaded; it must not end the search.
+        return files
+    for item in items:
+        file_path = os.path.join(current_path, item)
+        if fnmatch.fnmatchcase(item, pattern) and os.path.isfile(file_path):
             file_info = {
-                'name': os.path.basename(file_path),
-                'folder': os.path.dirname(file_path),
+                'name': item,
+                'folder': current_path,
             }
             files.append(file_info)
     
-    # Get all subdirectories in the current directory
-    for item in os.listdir(current_path):
+    # Search the subdirectories.
+    for item in items:
         item_path = os.path.join(current_path, item)
-        # Skip '.' and '..' directories
-        if os.path.isdir(item_path) and item != '.' and item != '..':
-            # Recursively search in the subdirectory
+        if os.path.isdir(item_path):
             files = search_in_dir(item_path, pattern, max_depth, current_depth + 1, files)
     
     return files
@@ -579,7 +583,9 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
         pattern = 'time_stamp_*.txt'
     else:
         pattern = f'time_stamp_{load_value}.txt'
-    candidates = []
+    # An experiment that is also reached through a symbolic link is one experiment: its real folder
+    # is the key, and the path without a link is preferred.
+    found = {}
     entries = search_in_dir(search_path, pattern, 5, 0, []) if os.path.isdir(search_path) else []
     for entry in entries:
         try:
@@ -587,7 +593,10 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
         except ValueError:
             continue
         if os.path.isfile(os.path.join(entry['folder'], 'data_for_loading.h5')):
-            candidates.append((key, entry['folder'], entry['name'][11:-4]))
+            real_folder = os.path.realpath(entry['folder'])
+            if real_folder not in found or os.path.abspath(entry['folder']) == real_folder:
+                found[real_folder] = (key, entry['folder'], entry['name'][11:-4])
+    candidates = list(found.values())
     if not candidates:
         raise FileNotFoundError(f"No saved experiment matching '{load_value}' was found in '{search_path}'. "
                                 "The search is limited to 5 levels of subdirectories. "
