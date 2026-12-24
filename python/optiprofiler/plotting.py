@@ -1207,6 +1207,13 @@ def draw_fun_maxcv_merit_hist(ax, y, solver_names, is_cum, problem_n, y_shift, n
         positive = shown[shown > 0]
         if positive.size:
             log_low, log_high = np.log10(np.min(positive)), np.log10(np.max(positive))
+            means = np.concatenate([np.asarray(values) for values in y_values_m if len(values)])
+            means = means[means > 0]
+            if means.size:
+                # The panel shows the curves; an error band may leave it below. When the values are
+                # shifted, the lowest edge of the band is mapped to about machine epsilon: an axis
+                # that reached it had 16 decades, with all the curves in the uppermost ones.
+                log_low = max(log_low, np.log10(np.min(means)) - 1.0)
             margin = max(0.05 * (log_high - log_low), 0.05)
             # Explicit finite limits prevent autoscale's silent [1, 10]
             # fallback. Do not floor valid tiny values in the displayed data.
