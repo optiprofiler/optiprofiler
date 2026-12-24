@@ -334,6 +334,21 @@ def show_versions():
 
 
 
+def worker_context():
+    """
+    The multiprocessing context of the workers and of their log queue.
+
+    The workers are forked, as this version was designed for: a script that calls
+    `benchmark` then needs no ``if __name__ == '__main__':`` guard. Python 3.14 made
+    'forkserver' the default start method of Linux, which imports the script again in
+    each worker. A start method that the application has set itself is kept, and so is
+    the default of the systems on which forking is not possible or not safe.
+    """
+    if sys.platform.startswith('linux') and mp.get_start_method(allow_none=True) is None:
+        return mp.get_context('fork')
+    return mp.get_context()
+
+
 def setup_main_process_logging(log_file=None, level=logging.INFO):
     """
     Set up logging for the main process.
@@ -354,7 +369,7 @@ def setup_main_process_logging(log_file=None, level=logging.INFO):
     listener : `logging.handlers.QueueListener`
         Listener for the log queue.
     """
-    log_queue = mp.Queue(-1)
+    log_queue = worker_context().Queue(-1)
 
     root = logging.getLogger()
     root.handlers[:] = []

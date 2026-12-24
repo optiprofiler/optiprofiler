@@ -16,7 +16,6 @@ from datetime import datetime
 from functools import wraps
 from inspect import signature
 import multiprocessing
-from multiprocessing import Pool
 from multiprocessing.reduction import ForkingPickler
 from pathlib import Path
 from typing import Any, Callable
@@ -31,7 +30,7 @@ from matplotlib.backends import backend_pdf
 from matplotlib.ticker import MaxNLocator, FuncFormatter
 
 from .opclasses import Feature, Problem, FeaturedProblem
-from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix, write_printed_log_messages
+from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, worker_context, shorten_log_message, format_log_prefix, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
 from .profile_utils import check_validity_problem_options, check_validity_profile_options, check_post_load_profile_options, get_default_problem_options, get_default_profile_options, compute_merit_values, create_stamp, merge_pdfs_with_pypdf, write_report, process_results, init_readme, add_to_readme, add_note_to_readme, compute_scores, _custom_problem_library_dir
 from .profile_utils import _mask_invalid_merits, _get_feature_name_from_stamp
@@ -2123,7 +2122,7 @@ def _solve_in_pool(n_jobs, log_queue, log_handlers, args):
     for handler in log_handlers:
         handler.acquire()
     try:
-        pool = Pool(n_jobs, initializer=setup_worker_logging, initargs=(log_queue,))
+        pool = worker_context().Pool(n_jobs, initializer=setup_worker_logging, initargs=(log_queue,))
     finally:
         for handler in reversed(log_handlers):
             handler.release()
