@@ -30,7 +30,7 @@ from .plib_config import _resolve_plib_options
 from .problem_libraries import _copy_problem_library_options, _normalize_selected_problem_names, load_problem_library, resolve_problem_library
 from .problem_libraries import _initialize_problem_library_worker, _problem_library_worker_package
 from .recording import is_refused_evaluation, recorded_run
-from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, log_path, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix, write_printed_log_messages
+from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, log_path, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix, unselected_names_message, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
 from .profile_utils import (check_validity_problem_options, check_validity_profile_options,
                             check_post_load_profile_options, default_n_jobs, get_default_problem_options,
@@ -1007,8 +1007,11 @@ def _benchmark(
         exclude any problem.
     problem_names : list of str, optional
         The names of the problems to be selected. It should
-        be a list of strs. Default is not to select any
-        problem by name but by the options above.
+        be a list of strs. The options above apply to these problems as
+        well (with the default ``ptype`` and ``maxdim``, for example, only
+        unconstrained problems of dimension 1 and 2 are kept); a warning
+        lists the names that select no problem. Default is not to select
+        any problem by name but by the options above.
     problem : Problem, optional
         A problem to be benchmarked. It should be an instance of the
         class Problem. If it is provided, we will only run the test on this
@@ -1759,6 +1762,8 @@ def _benchmark(
         # We will solve all the problems from all the problem libraries that user specified in the `problem_options`.
         # The number of problems that each library selects; an experiment without any is not kept.
         n_selected = []
+        # The names of the option `problem_names` that no library has offered so far.
+        names_left = list(dict.fromkeys(problem_options[ProblemOption.PROBLEM_NAMES]))
         plibs = problem_options[ProblemOption.PLIBS]
         results_plibs = []
         merit_failure = None
@@ -1783,6 +1788,7 @@ def _benchmark(
             try:
                 results_plib = _solve_all_problems(solvers, plib, feature, primary_plan, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue, input_route=feature_input, feature_stamp_origin=feature_stamp_origin,
                                                   _selected=n_selected, _explicit_selection=explicit_selection,
+                                                  _names_left=names_left, _is_last_library=i == len(plibs) - 1,
                                                   **({'_report': report} if report is not None else {}))
             except UnguardedScriptError:
                 # The workers could not start (the script has no `if __name__ == '__main__':`
@@ -2759,7 +2765,7 @@ def _resolve_benchmark_plib_options(problem_options):
     }
 
 
-def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, _report=None, _report_role='primary', input_route=None, feature_stamp_origin=None, _selected=None, _explicit_selection=None):
+def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, _report=None, _report_role='primary', input_route=None, feature_stamp_origin=None, _selected=None, _explicit_selection=None, _names_left=None, _is_last_library=False):
     """
     Solve all problems in plib satisfying problem_options using solvers in the solvers and stores the computing results.
     """
@@ -2829,6 +2835,9 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
             # Keep the caller's order (a set would make the archive, report and
             # history identities depend on the process hash seed).
             problem_names = list(dict.fromkeys(name for name in problem_names if name in selected_problem_names))
+            if _names_left is not None:
+                offered = set(selected_problem_names)
+                _names_left[:] = [name for name in _names_left if name not in offered]
         if exclude_list:
             problem_names = [name for name in problem_names if name not in exclude_list]
     except Exception as exc:
@@ -2837,6 +2846,12 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
             f'Error message: {shorten_log_message(exc)}'
         )
         raise
+
+    if _names_left and _is_last_library:
+        # Before the problems of the last library are solved: a misspelled name would otherwise
+        # show only as a number of problems that is too small. `silent` does not suppress it,
+        # because the results lack problems that the caller asked for.
+        logger.warning(unselected_names_message(_names_left, len(set(problem_options[ProblemOption.PROBLEM_NAMES]))))
 
     if _report is not None:
         _report.selection(plib, problem_names, provider=library_ref, role=_report_role)

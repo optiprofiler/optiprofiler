@@ -333,6 +333,17 @@ def shorten_log_message(message: object, max_length: int = 180) -> str:
     return short_message
 
 
+def unselected_names_message(names, n_given, source='any selected problem library offers with'):
+    """
+    The warning about names of the option `problem_names` that select no problem.
+    """
+    shown = ', '.join(names[:10]) + (f' and {len(names) - 10} more' if len(names) > 10 else '')
+    return (f'{len(names)} of the {n_given} names given by the option problem_names '
+            f'{"is" if len(names) == 1 else "are"} not among the problems that {source} the other options of this '
+            f'call: {shown}. Check the spelling; ptype, mindim, maxdim and the options about the numbers of '
+            'constraints apply to named problems too.')
+
+
 def show_versions():
     """
     Display useful system and dependency information.
