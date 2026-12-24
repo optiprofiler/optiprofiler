@@ -516,8 +516,10 @@ def _get_deps_info():
     """
     deps = [
         'optiprofiler',
+        'h5py',
         'matplotlib',
         'numpy',
+        'pandas',
         'pypdf',
         'scipy',
         'setuptools',
