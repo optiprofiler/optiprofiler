@@ -237,6 +237,22 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
         return;
     end
 
+    if isfield(problem_options, ProblemOptionKey.PROBLEM_NAMES.value) && ~isempty(problem_options.(ProblemOptionKey.PROBLEM_NAMES.value))
+        given = unique(reshape(cellstr(problem_options.(ProblemOptionKey.PROBLEM_NAMES.value)), 1, []), 'stable');
+        names_left = given;
+        if isfield(problem_options, ProblemOptionKey.EXCLUDELIST.value)
+            names_left = setdiff(names_left, cellstr(problem_options.(ProblemOptionKey.EXCLUDELIST.value)), 'stable');
+        end
+        for i_plib = 1:size(results_plibs, 2)
+            if ~isempty(results_plibs{i_plib})
+                names_left = setdiff(names_left, results_plibs{i_plib}.problem_names, 'stable');
+            end
+        end
+        if ~isempty(names_left)
+            printOptiProfilerMessage('WARNING', unselectedNamesMessage(names_left, numel(given), 'the loaded experiment has for'));
+        end
+    end
+
     % Backfill the unspecified problem-selection options from the saved metadata
     % so that the new stamp describes the loaded subset instead of defaults.
     problem_options = backfill_problem_options(problem_options, results_plibs);
