@@ -490,7 +490,8 @@ def _benchmark(
         by the profiles. Reaching the budget does not stop a solver: a
         further evaluation returns the last value obtained within the
         budget. A solver that still evaluates after two times the budget
-        is stopped by an exception (``StopIteration``) raised from the
+        is stopped by an exception (``StopIteration``, and ``RuntimeError``
+        if it goes on nevertheless) raised from the
         objective or constraint function. Unless the solver handles that
         exception and returns a point, the run then has no output of its
         own: its history stands, and the initial point is used as its
