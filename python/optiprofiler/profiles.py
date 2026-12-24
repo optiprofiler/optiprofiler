@@ -1195,6 +1195,9 @@ def _benchmark(
     logging_resources = kwargs.pop('_logging_resources', {})
     logger = get_logger(__name__)
 
+    if 'solvers' in kwargs:
+        raise TypeError('The solvers are the first positional argument of benchmark and cannot be given by keyword: '
+                        'call benchmark([solver1, solver2], ...).')
     # Check whether solvers or 'load' option is given.
     if solvers is None and 'load' not in kwargs:
         raise ValueError('Either solvers or the \'load\' option must be given.')
