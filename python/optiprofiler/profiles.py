@@ -1866,7 +1866,7 @@ def _benchmark(
         if is_saving:
             try:
                 max_name_length = max(len(name) for name in problem_names_merged)
-                with open(path_report, 'a') as fid:
+                with open(path_report, 'a', encoding='utf-8') as fid:
                     fid.write('\n')
                     fid.write('## Problems among all the libraries that all the solvers failed to meet the convergence test for each tolerance and each run\n')
                     if np.any(solvers_all_diverge_hist) or np.any(solvers_all_diverge_out):
@@ -2045,7 +2045,7 @@ def _benchmark(
     # ``report.txt`` is identical between the two implementations.
     if is_saving:
         try:
-            with open(path_report, 'a') as fid:
+            with open(path_report, 'a', encoding='utf-8') as fid:
                 fid.write('\n')
                 fid.write('## Scores of the solvers\n\n')
                 max_solver_name_length = max(len(name) for name in solver_names)
