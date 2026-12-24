@@ -1200,8 +1200,9 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         path_readme_feature = fullfile(path_stamp, 'README.txt');
         try
             initReadme(path_readme_feature);
-            if ~isempty(path_hist_plots)
+            if ~isempty(path_hist_plots) && ~exist('problem', 'var')
                 % The summary PDFs are inside this folder, one per problem library; no file of that kind is written beside it.
+                % (A run on one problem has no such folder: its history plots are moved beside this file and listed then.)
                 if native_graphics
                     addToReadme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder. For each problem library, LIBRARY_history_plots_summary.pdf in this folder is the summary PDF of its combined history plots.');
                 else
@@ -1339,8 +1340,21 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         if ~isempty(path_hist_plots)
             % We move the history plots to the feature directory.
             try
+                moved = dir(path_hist_plots);
+                moved = sort({moved(~ismember({moved.name}, {'.', '..'})).name});
                 movefile(fullfile(path_hist_plots, '*'), path_stamp);
                 rmdir(path_hist_plots, 's');
+                for i_moved = 1:numel(moved)
+                    switch moved{i_moved}
+                        case 'raw'
+                            moved_description = 'Folder, containing the history plot without the cumulative minimum.';
+                        case 'cummin'
+                            moved_description = 'Folder, containing the history plot of the cumulative minimum.';
+                        otherwise
+                            moved_description = sprintf('File, the history plot of the problem ''%s''.', problem.name);
+                    end
+                    addToReadme(path_readme_feature, moved{i_moved}, moved_description);
+                end
                 if ~profile_options.(ProfileOptionKey.SILENT.value)
                     fprintf('\n');
                     printOptiProfilerMessage('INFO', sprintf('Detailed results stored in: %s', pathForLog(path_stamp)));
