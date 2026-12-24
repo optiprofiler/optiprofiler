@@ -598,6 +598,9 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
         results_plibs[i] = truncate_problems(results_plib, problem_options)
         if 'results_plib_plain' in results_plib:
             results_plibs[i]['results_plib_plain'] = truncate_problems(results_plib['results_plib_plain'], problem_options)
+    # A library left without any selected problem is not part of the loaded selection; if none
+    # is left, the empty selection is handled below. (As in 2.x.)
+    results_plibs = [results_plib for results_plib in results_plibs if len(results_plib['problem_names']) > 0]
     
     # The new experiment uses the solver names of this call everywhere: in its folder
     # name and figures as before, and also in its report and in the archive it saves,
