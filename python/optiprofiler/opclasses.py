@@ -2691,6 +2691,18 @@ class FeaturedProblem(Problem):
         """
         return np.array(self._maxcv_hist)
 
+    def _refuse_evaluation(self, channel, message):
+        """Stop a solver that still evaluates at two times the maximum number of evaluations."""
+        # `benchmark` reports a run that ends this way apart from the failures of a solver.
+        self._evaluation_limit_reached = True
+        # Python takes a StopIteration raised inside `map` for the end of the points: a solver that
+        # evaluates `list(map(fun, points))` gets a shorter list, goes on, and would never stop.
+        refused = self.__dict__.setdefault('_refused_channels', [])
+        if channel in refused:
+            raise RuntimeError(message)
+        refused.append(channel)
+        raise StopIteration(message)
+
     @recorded_query
     def fun(self, x):
         """
@@ -2715,9 +2727,7 @@ class FeaturedProblem(Problem):
             If the number of the objective function evaluations has reached two times the maximum function evaluations.
         """
         if self._real_n_eval_fun >= 2 * self._max_eval:
-            # `benchmark` reports a run that ends this way apart from the failures of a solver.
-            self._evaluation_limit_reached = True
-            raise StopIteration(f'The number of the objective function evaluations has reached {2 * self._max_eval} (two times the maximum function evaluations).')
+            self._refuse_evaluation('fun', f'The number of the objective function evaluations has reached {2 * self._max_eval} (two times the maximum function evaluations).')
         self._real_n_eval_fun += 1
 
         if self.n_eval_fun >= self._max_eval:
@@ -2779,9 +2789,7 @@ class FeaturedProblem(Problem):
             If the number of the nonlinear inequality constraint evaluations has reached two times the maximum function evaluations.
         """
         if self._real_n_eval_cub >= 2 * self._max_eval:
-            # `benchmark` reports a run that ends this way apart from the failures of a solver.
-            self._evaluation_limit_reached = True
-            raise StopIteration(f'The number of the nonlinear inequality constraint evaluations has reached {2 * self._max_eval} (two times the maximum function evaluations).')
+            self._refuse_evaluation('cub', f'The number of the nonlinear inequality constraint evaluations has reached {2 * self._max_eval} (two times the maximum function evaluations).')
         self._real_n_eval_cub += 1
 
         if self.n_eval_cub >= self._max_eval:
@@ -2833,9 +2841,7 @@ class FeaturedProblem(Problem):
             If the number of the nonlinear equality constraint evaluations has reached two times the maximum function evaluations.
         """
         if self._real_n_eval_ceq >= 2 * self._max_eval:
-            # `benchmark` reports a run that ends this way apart from the failures of a solver.
-            self._evaluation_limit_reached = True
-            raise StopIteration(f'The number of the nonlinear equality constraint evaluations has reached {2 * self._max_eval} (two times the maximum function evaluations).')
+            self._refuse_evaluation('ceq', f'The number of the nonlinear equality constraint evaluations has reached {2 * self._max_eval} (two times the maximum function evaluations).')
         self._real_n_eval_ceq += 1
 
         if self.n_eval_ceq >= self._max_eval:
