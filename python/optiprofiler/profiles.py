@@ -3399,6 +3399,21 @@ def _check_history_memory(problem, problem_name, n_solvers, n_runs, max_eval, pr
             f'option max_eval_factor or n_runs, or select fewer or smaller problems.')
 
 
+def _wrong_point_message(x, n):
+    """What a solver returned, if it is not a point, a vector of `n` numbers; None otherwise."""
+    try:
+        shape = np.asarray(x, dtype=float).shape
+    except (TypeError, ValueError):
+        shape = None
+    if shape == (n,):
+        return None
+    if shape is None or not isinstance(x, (np.ndarray, list, tuple)):
+        what = f'an object of type {type(x).__name__}'
+    else:
+        what = f'an array of shape {shape}'
+    return f'the solver returned {what} instead of its point, a vector of {n} numbers.'
+
+
 def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_problem_names, profile_options, is_plot, path_hist_plots):
     """
     Solve a given problem.
@@ -3691,7 +3706,7 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                     if profile_options[ProfileOption.SOLVER_VERBOSE] >= 1:
                         logger.warning(
                             f'An error occurred while processing the solution of {problem_name} from {solver_log_names[i_solver]} '
-                            f'(run {i_run + 1}/{real_n_runs[i_solver]}): {_shorten_log_message(exc)}'
+                            f'(run {i_run + 1}/{real_n_runs[i_solver]}): {_wrong_point_message(x, featured_problem.n) or _shorten_log_message(exc)}'
                         )
             n_eval[i_solver, i_run] = featured_problem.n_eval_fun
             failure = getattr(featured_problem, '_reference_history_failure', None)
