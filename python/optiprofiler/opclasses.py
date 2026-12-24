@@ -3993,7 +3993,14 @@ def _begin_featured_query(owner, channel):
                  'ceq': 'nonlinear equality constraint'}[channel]
         # `benchmark` reports a run that ends this way apart from the failures of a solver.
         owner._evaluation_limit_reached = True
-        raise StopIteration(f'The number of the {label} evaluations has reached '
-                            f'{2 * owner._max_eval} (two times the maximum function evaluations).')
+        message = (f'The number of the {label} evaluations has reached '
+                   f'{2 * owner._max_eval} (two times the maximum function evaluations).')
+        # Python takes a StopIteration raised inside `map` for the end of the points: a solver that
+        # evaluates `list(map(fun, points))` gets a shorter list, goes on, and would never stop.
+        refused = owner.__dict__.setdefault('_refused_channels', [])
+        if channel in refused:
+            raise RuntimeError(message)
+        refused.append(channel)
+        raise StopIteration(message)
     setattr(owner, real_count, getattr(owner, real_count) + 1)
     return getattr(owner, 'n_eval_' + channel) < owner._max_eval
