@@ -1032,7 +1032,17 @@ def _benchmark(
         tolerance no solver meets scores 0.
     curves : list of dict or None
         None with ``problem`` and when no problem is selected; otherwise
-        a list containing the curves of all the profiles. A profile at a tolerance
+        a list containing the curves of all the profiles, with one dict for each
+        tolerance: ``curves[k]['hist']`` holds the history-based profiles at the
+        tolerance ``10**(-(k + 1))`` and ``curves[k]['out']`` the output-based ones.
+        In each of them, ``['perf'][i][j]`` and ``['data'][i][j]`` are the
+        performance and the data profile of solver ``i`` in run ``j``, and
+        ``[i][-1]`` is the mean over the runs: a pair ``(x, y)`` of arrays that
+        describe a right-continuous step function (``matplotlib.pyplot.step(x, y,
+        where='post')`` draws it). With ``semilogx``, ``x`` is the plotted
+        coordinate, ``log2(r)`` for a performance ratio ``r`` and ``log2(1 + s)``
+        for ``s`` simplex gradients. With two solvers, ``['log_ratio'][i]`` holds the
+        positions and heights of the bars of solver ``i``. A profile at a tolerance
         no solver meets keeps None in place of its curves.
 
     Raises

@@ -156,6 +156,11 @@ accept the bound-constrained signature ``solver(fun, x0, xl, xu)``.
     ``SPECAN`` alone, so a selection that includes these problems can take hours. While you try things out, leave
     them out with, for example,
     ``excludelist=['SPECAN', 'FBRAIN3LS', 'FBRAIN2LS', 'VESUVIALS', 'VESUVIOLS', 'VESUVIOULS']``.
+    Above dimension 10 there are more: the eight problems ``DIAMON2DLS``, ``DMN15102LS``, ``DMN15332LS``,
+    ``DMN37142LS`` (dimension 66) and ``DIAMON3DLS``, ``DMN15103LS``, ``DMN15333LS``, ``DMN37143LS`` (dimension 99)
+    need more than half a minute to be loaded and about 2 s for each evaluation, so that one run of a solver that uses
+    its whole budget takes 16 to 25 hours. Exclude them from selections with ``maxdim`` 66 or more unless you mean to
+    wait for them.
 
 For the deterministic noisy variant from Moré and Wild's benchmarking model,
 set ``noise_mode='deterministic'``. If ``n_runs`` is not provided, OptiProfiler
