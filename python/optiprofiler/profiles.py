@@ -11,7 +11,7 @@ import logging
 import threading
 import time
 import warnings
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
@@ -135,6 +135,29 @@ def _append_quantized_truth_note(feature, is_load, path_report, path_readme):
 
 
 _ABORT_LISTENER_TIMEOUT = 5.0
+
+# The standard streams, the warning filters, the logging configuration and the
+# settings of Matplotlib belong to the whole process, and a benchmark changes all
+# of them while it runs. Benchmarks called from several threads take turns: at the
+# same time, each would restore what it found, for example the closed null device
+# of another one as `sys.stdout`.
+_BENCHMARK_LOCK = threading.RLock()
+_WAITING_NOTICE_SECONDS = 10.0
+
+
+@contextmanager
+def _one_benchmark_at_a_time():
+    if not _BENCHMARK_LOCK.acquire(timeout=_WAITING_NOTICE_SECONDS):
+        # Through the logger, because the other benchmark may have redirected the standard streams.
+        get_logger(__name__).warning(
+            f'A call of benchmark in the thread "{threading.current_thread().name}" waits for another benchmark of this process '
+            'to end, because they run one after the other. A solver that calls benchmark itself has to do so in the thread '
+            'in which it was called; in a new thread, the call waits for the benchmark that waits for the solver.')
+        _BENCHMARK_LOCK.acquire()
+    try:
+        yield
+    finally:
+        _BENCHMARK_LOCK.release()
 
 
 def _stop_listener_within(listener, timeout):
@@ -2655,48 +2678,49 @@ def benchmark(
 ) -> tuple[np.ndarray, np.ndarray | None, list[dict] | None]:
     """Run :func:`_benchmark` and always release its logging resources."""
     reject_worker_bootstrap_call()
-    logging_resources = {}
-    report_path = kwargs.pop('report_path', None)
-    report = None
-    if report_path is not None and report_path != '':
-        # Import lazily: an ordinary benchmark must not pay for reporting or
-        # acquire new output paths. The collector never reaches worker tasks.
-        from .eval_report import EvalReport
-        report = EvalReport(report_path, kwargs)
-    try:
-        with record_printed_log_messages():
-            result = _benchmark(
-                solvers,
-                _logging_resources=logging_resources,
-                **({'_eval_report': report} if report is not None else {}),
-                **kwargs,
-            )
-        # Stop the log listener thread before the report harvests artifacts:
-        # the receipt of test_log/log.txt must describe the flushed final file,
-        # not one the listener is still writing (a stale 0-byte receipt was
-        # observed on Windows). Closing is idempotent; the finally clause is
-        # the safety net for every other exit.
-        _close_logging_resources(logging_resources)
-        if report is not None:
-            report.finish()
-        return result
-    except BaseException as exc:
-        # Cleanup must not replace the original exception or wait forever on a
-        # log queue left locked by a terminated worker.
+    with _one_benchmark_at_a_time():
+        logging_resources = {}
+        report_path = kwargs.pop('report_path', None)
+        report = None
+        if report_path is not None and report_path != '':
+            # Import lazily: an ordinary benchmark must not pay for reporting or
+            # acquire new output paths. The collector never reaches worker tasks.
+            from .eval_report import EvalReport
+            report = EvalReport(report_path, kwargs)
         try:
-            _close_logging_resources(logging_resources, aborting=True)
-        except BaseException:
-            pass
-        if report is not None:
-            # A full disk or failed atomic rename during diagnostics must not
-            # replace the original numerical/configuration exception.
+            with record_printed_log_messages():
+                result = _benchmark(
+                    solvers,
+                    _logging_resources=logging_resources,
+                    **({'_eval_report': report} if report is not None else {}),
+                    **kwargs,
+                )
+            # Stop the log listener thread before the report harvests artifacts:
+            # the receipt of test_log/log.txt must describe the flushed final file,
+            # not one the listener is still writing (a stale 0-byte receipt was
+            # observed on Windows). Closing is idempotent; the finally clause is
+            # the safety net for every other exit.
+            _close_logging_resources(logging_resources)
+            if report is not None:
+                report.finish()
+            return result
+        except BaseException as exc:
+            # Cleanup must not replace the original exception or wait forever on a
+            # log queue left locked by a terminated worker.
             try:
-                report.finish(error=exc)
+                _close_logging_resources(logging_resources, aborting=True)
             except BaseException:
                 pass
-        raise
-    finally:
-        _close_logging_resources(logging_resources)
+            if report is not None:
+                # A full disk or failed atomic rename during diagnostics must not
+                # replace the original numerical/configuration exception.
+                try:
+                    report.finish(error=exc)
+                except BaseException:
+                    pass
+            raise
+        finally:
+            _close_logging_resources(logging_resources)
 
 
 def _resolve_benchmark_plib_options(problem_options):

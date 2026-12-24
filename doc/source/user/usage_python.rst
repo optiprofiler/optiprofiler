@@ -179,6 +179,12 @@ By default, ``n_jobs`` is set conservatively to about half of the available
 workers instead of all workers. For the most reproducible timing experiments,
 set ``n_jobs`` explicitly, for example ``n_jobs=1`` for sequential runs.
 
+Benchmarks that are called from several threads of one process run one after the
+other; a call that has waited for ten seconds says so. A solver that calls
+``benchmark`` itself, for example to tune its parameters, has to do so in the
+thread in which it was called: in a new thread, that call would wait for the
+benchmark that waits for the solver.
+
 .. _py_solver_evaluations:
 
 The evaluations of a solver
