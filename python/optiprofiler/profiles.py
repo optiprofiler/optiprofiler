@@ -3424,7 +3424,12 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
 
             # Construct the featured problem.
             real_seed = (23333 * profile_options[ProfileOption.SEED] + 211 * i_run) % (2**32)
-            featured_problem = FeaturedProblem(problem, feature, max_eval, real_seed)
+            # The start is evaluated here. As during the run of the solver, the warnings of the
+            # functions of the problem (an overflow in NumPy, for example) are not shown: they
+            # would reach the standard error stream, even with `silent`.
+            with warnings.catch_warnings():
+                warnings.filterwarnings('ignore')
+                featured_problem = FeaturedProblem(problem, feature, max_eval, real_seed)
 
             # Save the problem information.
             problem_type = featured_problem.ptype

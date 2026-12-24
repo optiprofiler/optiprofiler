@@ -363,6 +363,26 @@ def show_versions():
 
 
 
+class _ForeignRecordFilter(logging.Filter):
+    """
+    Keep the records of this package, and those of others from a given level on.
+
+    The benchmark logs through the root logger and lowers its level to INFO for its own
+    messages. Without this filter the INFO records of every other library appear between
+    them (or alone, with ``silent=True``): of a solver that reports its iterations through
+    `logging`, or of the font subsetting of Matplotlib, thousands of lines for each run
+    with ``pdf.fonttype`` 42.
+    """
+
+    def __init__(self, level=logging.WARNING):
+        super().__init__()
+        self._foreign_level = level
+
+    def filter(self, record):
+        # The adapters of the problem libraries are named optiprofiler_NAME or _optiprofiler_NAME.
+        return record.name.lstrip('_').startswith('optiprofiler') or record.levelno >= self._foreign_level
+
+
 def setup_main_process_logging(log_file=None, level=logging.INFO):
     """
     Set up logging for the main process.
@@ -404,6 +424,9 @@ def setup_main_process_logging(log_file=None, level=logging.INFO):
 
     listener._root_logging_state = (original_handlers, original_level)
     qh = QueueHandler(log_queue)
+    # The records that the caller would see without the benchmark: those from the level of
+    # the root logger on, which is WARNING unless the caller has changed it.
+    qh.addFilter(_ForeignRecordFilter(original_level or logging.WARNING))
     root.handlers[:] = [qh]
     root.setLevel(level)
 
@@ -428,6 +451,7 @@ def setup_worker_logging(log_queue, level=logging.INFO):
     root.handlers[:] = []
     root.setLevel(level)
     qh = QueueHandler(log_queue)
+    qh.addFilter(_ForeignRecordFilter())
     root.addHandler(qh)
 
 
