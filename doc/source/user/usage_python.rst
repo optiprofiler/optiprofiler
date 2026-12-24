@@ -175,9 +175,11 @@ usual. As in the other examples, the call goes under ``if __name__ == '__main__'
         noise_map='chebyshev',
     )
 
-By default, ``n_jobs`` is set conservatively to about half of the available
-workers instead of all workers. For the most reproducible timing experiments,
-set ``n_jobs`` explicitly, for example ``n_jobs=1`` for sequential runs.
+By default, ``n_jobs`` is about half of the processors that the process may use,
+which can be fewer than the machine has, for example in a batch job or a
+container. On Linux it is also at most one job for each 0.5 GB of available
+memory. For the most reproducible timing experiments, set ``n_jobs``
+explicitly, for example ``n_jobs=1`` for sequential runs.
 
 Benchmarks that are called from several threads of one process run one after the
 other; a call that has waited for ten seconds says so. A solver that calls

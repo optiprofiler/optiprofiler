@@ -32,7 +32,7 @@ from .recording import is_refused_evaluation, recorded_run
 from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, log_path, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
 from .profile_utils import (check_validity_problem_options, check_validity_profile_options,
-                            check_post_load_profile_options, get_default_problem_options,
+                            check_post_load_profile_options, default_n_jobs, get_default_problem_options,
                             get_default_profile_options, create_stamp, merge_pdfs_with_pypdf,
                             write_report, init_readme, add_to_readme, add_note_to_readme, _get_default_feature_stamp)
 from .scoring import (compute_merit_values, process_results, compute_scores,
@@ -736,8 +736,9 @@ def _benchmark(
     n_jobs : int, optional
         The number of parallel jobs to run the test. Default is a
         conservative number of workers, chosen as about half of the
-        available workers (at least 2 when more than one worker is
-        available).
+        processors that the process may use (at least 2 when there is
+        more than one). On Linux, it is at most one for each 0.5 GB of
+        available memory. On Windows at most 61 workers are started.
     normalized_scores : bool, optional
         Whether to normalize the scores of the solvers by
         the maximum score of the solvers. Default is True.
@@ -1379,6 +1380,10 @@ def _benchmark(
 
     # Set default values for the unspecified options.
     problem_options = get_default_problem_options(problem_options)
+    if ProfileOption.N_JOBS not in profile_options and not is_load and not has_single_problem:
+        profile_options[ProfileOption.N_JOBS.value], reason = default_n_jobs()
+        if reason and not profile_options.get(ProfileOption.SILENT, False):
+            print_log_message('INFO', f'We set n_jobs to {profile_options[ProfileOption.N_JOBS]}, because {reason}.')
     profile_options = get_default_profile_options(solvers, feature, profile_options)
 
     # Resolve plugin-owned options before creating output directories or logging

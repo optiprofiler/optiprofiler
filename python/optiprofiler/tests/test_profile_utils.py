@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from optiprofiler import profile_utils
 from optiprofiler.opclasses import Feature
 from optiprofiler.problem_libraries import resolve_problem_library
 from optiprofiler.profile_utils import (_get_conservative_default_n_jobs,
@@ -688,6 +689,9 @@ class TestGetDefaultProfileOptions:
         [(None, 1), (1, 1), (2, 2), (3, 2), (8, 4)],
     )
     def test_conservative_default_n_jobs(self, monkeypatch, n_workers, expected_n_jobs):
+        # A process that may use the whole machine (see test_default_workers.py for the others).
+        monkeypatch.setattr(profile_utils, 'usable_processors', lambda: n_workers or 1)
+        monkeypatch.setattr(profile_utils, 'available_memory', lambda: None)
         monkeypatch.setattr(os, 'cpu_count', lambda: n_workers)
         assert _get_conservative_default_n_jobs() == expected_n_jobs
 
