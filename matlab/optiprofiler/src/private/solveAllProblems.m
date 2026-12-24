@@ -1,8 +1,10 @@
-function [results, n_selected] = solveAllProblems(solvers, library, feature, problem_options, profile_options, is_plot, path_hist_plots, eval_report, role, experiment_plan, feature_context, explicit_selection)
+function [results, n_selected, names_left] = solveAllProblems(solvers, library, feature, problem_options, profile_options, is_plot, path_hist_plots, eval_report, role, experiment_plan, feature_context, explicit_selection, names_left, is_last_library)
 %SOLVEALLPROBLEMS solves all problems from a resolved problem library.
 %   N_SELECTED is the number of problems that the options select from the library.
 %   EXPLICIT_SELECTION holds the selection options that the caller gave explicitly: a library that
 %   is not bundled gets one warning when problems that it selected do not satisfy them.
+%   NAMES_LEFT holds the names of the option problem_names that no library has offered so far; what
+%   is left at the last library is named in a warning before its problems are solved.
 
     results = struct();
     n_selected = 0;
@@ -11,6 +13,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
     if nargin < 9, role = 'primary'; end
     if nargin < 11, feature_context = struct(); end
     if nargin < 12, explicit_selection = struct(); end
+    if nargin < 14, names_left = {}; is_last_library = false; end
 
     % Get satisfied problem names.
     option_select = problem_options;
@@ -41,6 +44,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
         if size(selected_problem_names, 1) > 1
             selected_problem_names = selected_problem_names';
         end
+        names_left = setdiff(names_left, selected_problem_names, 'stable');
         if isempty(problem_names)
             problem_names = selected_problem_names;
         else
@@ -70,6 +74,10 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
         eval_report.selection(plib, problem_names, role, provider);
     end
     n_selected = numel(problem_names);
+    if is_last_library && ~isempty(names_left)
+        % `silent` does not suppress it, because the results lack problems that the caller asked for.
+        printOptiProfilerMessage('WARNING', unselectedNamesMessage(names_left, numel(unique(cellstr(problem_options.(ProblemOptionKey.PROBLEM_NAMES.value))))));
+    end
     if isempty(problem_names)
         if ~profile_options.(ProfileOptionKey.SILENT.value)
             fprintf('\n');
