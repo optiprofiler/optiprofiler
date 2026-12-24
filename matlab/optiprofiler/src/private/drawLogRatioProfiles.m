@@ -28,8 +28,10 @@ function drawLogRatioProfiles(ax, x, y, ratio_max, n_solvers_equal, solver_names
     % the fewest bars. A white background keeps a name readable when bars do reach its corner, and
     % a long name is written smaller. The names come escaped for LaTeX (see drawProfiles), as in the
     % legends of the other profiles, and are written with the same interpreter and font.
-    label_1 = text(ax, 0.97, 0.04, solver_names{1}, 'Units', 'normalized', 'HorizontalAlignment', 'right', 'VerticalAlignment', 'bottom', 'FontSize', 24, 'BackgroundColor', 'w', 'Margin', 1, 'Interpreter', 'latex');
-    label_2 = text(ax, 0.03, 0.96, solver_names{2}, 'Units', 'normalized', 'HorizontalAlignment', 'left', 'VerticalAlignment', 'top', 'FontSize', 24, 'BackgroundColor', 'w', 'Margin', 1, 'Interpreter', 'latex');
+    interpreter = 'latex';
+    if needsPlainText(solver_names), interpreter = 'none'; end
+    label_1 = text(ax, 0.97, 0.04, solver_names{1}, 'Units', 'normalized', 'HorizontalAlignment', 'right', 'VerticalAlignment', 'bottom', 'FontSize', 24, 'BackgroundColor', 'w', 'Margin', 1, 'Interpreter', interpreter);
+    label_2 = text(ax, 0.03, 0.96, solver_names{2}, 'Units', 'normalized', 'HorizontalAlignment', 'left', 'VerticalAlignment', 'top', 'FontSize', 24, 'BackgroundColor', 'w', 'Margin', 1, 'Interpreter', interpreter);
     fitLabelToPanel(ax, label_1);
     fitLabelToPanel(ax, label_2);
     xticks(ax, []);

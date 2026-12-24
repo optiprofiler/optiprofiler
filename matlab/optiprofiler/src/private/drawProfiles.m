@@ -3,7 +3,7 @@ function [fig_perf, fig_data, fig_log_ratio, curves, graphics_ok, presentation, 
 %   GRAPHICS_CAUSE is the identifier of the native drawing error that made
 %   GRAPHICS_OK false, and '' otherwise.
 
-    solver_names = cellfun(@escapeLatexText, solver_names, 'UniformOutput', false);
+    solver_names = namesForFigure(solver_names);
     n_solvers = size(work, 2);
 
     % Numerical curves are also the scoring input. Compute them independently
