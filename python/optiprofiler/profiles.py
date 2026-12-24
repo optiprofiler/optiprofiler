@@ -11,7 +11,7 @@ import importlib.util
 import threading
 import time
 import warnings
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime
 from functools import wraps
 from inspect import signature
@@ -31,7 +31,7 @@ from matplotlib.ticker import MaxNLocator, FuncFormatter
 
 from .opclasses import Feature, Problem, FeaturedProblem
 from .recording import is_refused_evaluation, recorded_run
-from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, worker_context, shorten_log_message, format_log_prefix, write_printed_log_messages
+from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, worker_context, shorten_log_message, format_log_message, format_log_prefix, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
 from .profile_utils import check_validity_problem_options, check_validity_profile_options, check_post_load_profile_options, get_default_problem_options, get_default_profile_options, compute_merit_values, create_stamp, merge_pdfs_with_pypdf, write_report, process_results, init_readme, add_to_readme, add_note_to_readme, compute_scores, _custom_problem_library_dir
 from .profile_utils import _mask_invalid_merits, _get_feature_name_from_stamp
@@ -2074,6 +2074,35 @@ def _benchmark(
     return solver_scores, profile_scores, curves
 
 
+# The standard streams, the warning filters, the logging configuration and the
+# settings of Matplotlib belong to the whole process, and a benchmark changes all
+# of them while it runs. Benchmarks called from several threads take turns: at the
+# same time, each would restore what it found, for example the closed null device
+# of another one as `sys.stdout`.
+_BENCHMARK_LOCK = threading.RLock()
+_WAITING_NOTICE_SECONDS = 10.0
+
+
+@contextmanager
+def _one_benchmark_at_a_time():
+    if not _BENCHMARK_LOCK.acquire(timeout=_WAITING_NOTICE_SECONDS):
+        message = (
+            f'A call of benchmark in the thread "{threading.current_thread().name}" waits for another benchmark of this process '
+            'to end, because they run one after the other. A solver that calls benchmark itself has to do so in the thread '
+            'in which it was called; in a new thread, the call waits for the benchmark that waits for the solver.')
+        # The other benchmark may have redirected the standard streams while its solver runs. Its logger
+        # knows the original one; with `score_only` it has none.
+        if logging.getLogger().handlers:
+            get_logger(__name__).warning(message)
+        elif sys.__stderr__ is not None:
+            print(format_log_message('WARNING', message), file=sys.__stderr__)
+        _BENCHMARK_LOCK.acquire()
+    try:
+        yield
+    finally:
+        _BENCHMARK_LOCK.release()
+
+
 @wraps(_benchmark)
 def benchmark(
     solvers: list[Callable[..., Any]] | None = None,
@@ -2081,24 +2110,25 @@ def benchmark(
     **kwargs
 ) -> tuple[np.ndarray, np.ndarray | None, list[dict] | None]:
     """Run :func:`_benchmark` and always release its logging resources."""
-    logging_resources = {}
-    try:
-        with record_printed_log_messages():
-            return _benchmark(
-                solvers,
-                _logging_resources=logging_resources,
-                **kwargs,
-            )
-    except BaseException:
-        # Cleanup must not replace the original exception or wait forever on a
-        # log queue left locked by a terminated worker.
+    with _one_benchmark_at_a_time():
+        logging_resources = {}
         try:
-            _close_logging_resources(logging_resources, aborting=True)
+            with record_printed_log_messages():
+                return _benchmark(
+                    solvers,
+                    _logging_resources=logging_resources,
+                    **kwargs,
+                )
         except BaseException:
-            pass
-        raise
-    finally:
-        _close_logging_resources(logging_resources)
+            # Cleanup must not replace the original exception or wait forever on a
+            # log queue left locked by a terminated worker.
+            try:
+                _close_logging_resources(logging_resources, aborting=True)
+            except BaseException:
+                pass
+            raise
+        finally:
+            _close_logging_resources(logging_resources)
 
 
 # Seconds given to the workers of a pool to exit by themselves before they are terminated.
