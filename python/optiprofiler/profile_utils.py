@@ -235,6 +235,15 @@ def check_validity_profile_options(solvers, profile_options):
     """
     Check the validity of the profile options.
     """
+    # The checks below normalize the elements of a list in place: they work on a copy, not on the
+    # list of the caller.
+    for key, value in profile_options.items():
+        if type(value) is list:
+            profile_options[key] = list(value)
+    # An array with an RGB triplet in each row is a list of colors.
+    for key in (ProfileOption.LINE_COLORS, ProfileOption.BAR_COLORS):
+        if isinstance(profile_options.get(key), np.ndarray) and profile_options[key].ndim == 2:
+            profile_options[key] = [tuple(row) for row in profile_options[key].tolist()]
     if ProfileOption.PLOT_OPTIONS in profile_options:
         from .plot_options import normalize_plot_options
         profile_options[ProfileOption.PLOT_OPTIONS] = normalize_plot_options(profile_options[ProfileOption.PLOT_OPTIONS])
@@ -254,7 +263,7 @@ def check_validity_profile_options(solvers, profile_options):
             raise TypeError(f'Option {ProfileOption.BENCHMARK_ID} must be a string.')
         if len(profile_options[ProfileOption.BENCHMARK_ID]) == 0:
             raise ValueError(f'Option {ProfileOption.BENCHMARK_ID} cannot be an empty string.')
-        if not re.match(r'^[a-zA-Z0-9_.-]+$', profile_options[ProfileOption.BENCHMARK_ID]):
+        if not re.fullmatch(r'[a-zA-Z0-9_.-]+', profile_options[ProfileOption.BENCHMARK_ID]):
             raise ValueError(f"Option {ProfileOption.BENCHMARK_ID} should be a string satisfying the strict file name requirements (only containing letters, numbers, underscores, hyphens, and dots).")
         # The option names a folder inside `savepath` ("." is `savepath` itself). A file system
         # does not take a name of more than 255 characters.
@@ -296,7 +305,7 @@ def check_validity_profile_options(solvers, profile_options):
             raise TypeError(f'Option {ProfileOption.FEATURE_STAMP} must be a string.')
         if len(profile_options[ProfileOption.FEATURE_STAMP]) == 0:
             raise ValueError(f'Option {ProfileOption.FEATURE_STAMP} cannot be an empty string.')
-        if not re.match(r'^[a-zA-Z0-9_.-]+$', profile_options[ProfileOption.FEATURE_STAMP]):
+        if not re.fullmatch(r'[a-zA-Z0-9_.-]+', profile_options[ProfileOption.FEATURE_STAMP]):
             raise ValueError(f"Option {ProfileOption.FEATURE_STAMP} should be a string satisfying the strict file name requirements (only containing letters, numbers, underscores, hyphens, and dots).")
 
     if ProfileOption.ERRORBAR_TYPE in profile_options:

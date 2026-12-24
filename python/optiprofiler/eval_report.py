@@ -537,6 +537,8 @@ class EvalReport:
     """Collect a report owned exclusively by one benchmark invocation."""
 
     def __init__(self, path, request):
+        if not isinstance(path, (str, os.PathLike)):
+            raise TypeError(f'Option report_path must be a path (str or pathlib.Path); it is of type {type(path).__name__}.')
         self.path = Path(path).expanduser().absolute()
         self.plot_path = self.path.with_name(self.path.stem + '.plot_data.json')
         self.path.parent.mkdir(parents=True, exist_ok=True)
