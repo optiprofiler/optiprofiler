@@ -24,7 +24,10 @@ To do this, run:
 
     from optiprofiler import benchmark
 
-    scores = benchmark([solver1, solver2])
+    if __name__ == '__main__':
+        scores = benchmark([solver1, solver2])
+
+The line ``if __name__ == '__main__':`` belongs to every script that calls ``benchmark``. By default, the problems are solved in several processes (see ``n_jobs`` below), and on Windows and macOS each of them imports the script again; without this line, the run ends in a ``RuntimeError`` of :mod:`multiprocessing`. The examples below show only the call.
 
 This will benchmark the two solvers under the default test setting, which means ``'plain'`` feature (see :class:`~optiprofiler.Feature`) and unconstrained problems from the default problem library whose dimension is smaller or equal to 2. It will also return the scores of the two solvers based on the profiles.
 
