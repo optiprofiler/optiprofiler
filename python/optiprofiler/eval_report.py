@@ -1146,6 +1146,7 @@ class EvalReport:
                 for target, source in mapping.items():
                     if source in result:
                         single[target] = _at(result[source], index)
+                self._trim_histories(single, result.get('max_eval_factor'))
                 self.add_problem(single, result.get('plib'), role)
             if role == 'primary' and type(result.get('results_plib_plain')) is dict:
                 add_library(result['results_plib_plain'], 'plain_reference')
@@ -1153,6 +1154,26 @@ class EvalReport:
         for result in results_plibs or []:
             add_library(result, 'primary')
         self._write()
+
+    @staticmethod
+    def _trim_histories(single, max_eval_factor):
+        """Cut the histories of one problem to its own padded length.
+
+        The arrays of a library are padded to the budget of its largest problem. The display
+        aggregation is keyed on the length of the problem itself, as in the figures: without
+        this, a run that draws no history plot reported the panels of a small problem with
+        far fewer points than a run that draws them.
+        """
+        from .profiles import _own_history_length
+        history, dim, counts = single.get('fun_history'), _integer(single.get('problem_dim')), single.get('n_eval')
+        if (type(history) is not np.ndarray or type(counts) is not np.ndarray or dim is None
+                or isinstance(max_eval_factor, bool) or not isinstance(max_eval_factor, (int, float, np.number))
+                or not np.isfinite(max_eval_factor)):
+            return
+        length = _own_history_length(history.shape[-1], dim, counts, max_eval_factor)
+        for key in ('fun_history', 'maxcv_history', 'merit_history'):
+            if type(single.get(key)) is np.ndarray:
+                single[key] = single[key][..., :length]
 
     def _coverage(self):
         primary = [problem for problem in self._problems.values()
