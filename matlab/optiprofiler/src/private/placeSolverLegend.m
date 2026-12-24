@@ -22,6 +22,9 @@ function placeSolverLegend(ax, n_solvers, default_location)
         lgd = legend(ax, 'Location', chooseLegendLocation(ax, default_location), 'Interpreter', 'latex');
         fitLegendToPanel(ax, lgd);
     end
+    if needsPlainText(get(lgd, 'String'))
+        set(lgd, 'Interpreter', 'none');
+    end
 end
 
 
