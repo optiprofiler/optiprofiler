@@ -104,7 +104,10 @@ function drawFunMaxcvMeritHist(ax, y, solver_names, is_cum, problem_n, y_shift, 
     box(ax, 'on');
     hold(ax, 'off');
     if abs(xl_lim - xr_lim) < eps
-        xr_lim = xl_lim + eps;
+        % A single evaluation lies in the middle of the axis. (An axis of the width eps had labels like
+        % 0.499999999999995.)
+        xl_lim = 0.5 / (problem_n + 1);
+        xr_lim = 1.5 / (problem_n + 1);
     end
     set(ax, 'FontSize', 9);
     set(ax, 'XLim', [xl_lim, xr_lim]);
