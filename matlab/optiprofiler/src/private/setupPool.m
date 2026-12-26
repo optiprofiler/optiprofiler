@@ -11,8 +11,19 @@ function success = setupPool(n_jobs, silent)
         return;
     end
 
-    % Check whether there is an existing parallel pool.
-    existing_pool = gcp('nocreate');
+    % Check whether there is an existing parallel pool. The toolbox can be installed without a
+    % licence that can be checked out; asking for the pool then raises an error.
+    try
+        existing_pool = gcp('nocreate');
+    catch ME
+        if ~silent
+            fprintf('\n');
+            printOptiProfilerMessage('WARNING', 'The Parallel Computing Toolbox cannot be used; the problems are solved sequentially.');
+            printOptiProfilerMessage('WARNING', sprintf('Error message: %s', shortenMessageForLog(ME.message)));
+        end
+        success = false;
+        return;
+    end
     if ~isempty(existing_pool)
         % Borrow caller-owned resources, including smaller pools. Replacing a
         % pool can discard their worker state or interrupt unrelated work.
