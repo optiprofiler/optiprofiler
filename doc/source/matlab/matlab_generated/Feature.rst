@@ -107,7 +107,7 @@ The optional input **options** should be a struct which can contain the followin
 
   - **rotated**: whether to use a random or given rotation matrix to rotate the coordinates of a problem in the ``'linearly_transformed'`` feature. Default is ``true``.
 
-  - **condition_factor**: the scaling factor of the condition number of the linear transformation in the ``'linearly_transformed'`` feature. More specifically, the condition number of the linear transformation will be ``2 ^ (condition_factor * n / 2)``, where ``n`` is the dimension of the problem. Default is ``0``.
+  - **condition_factor**: the scaling factor of the condition number of the linear transformation in the ``'linearly_transformed'`` feature. More specifically, the condition number of the linear transformation is ``2 ^ sqrt(condition_factor * n / 2)`` for ``n >= 2``, where ``n`` is the dimension of the problem. For ``n = 1`` it is ``1``, and the variable is multiplied by ``2 ^ sqrt(condition_factor / 8)``. Default is ``0``.
 
   - **nan_rate**: the probability that the evaluation of the objective function will return NaN in the ``'random_nan'`` feature. Default is ``0.05``.
 
@@ -121,7 +121,7 @@ The optional input **options** should be a struct which can contain the followin
 
   - **mesh_type**: the type of the mesh in the ``'quantized'`` feature. It should be either ``'absolute'`` or ``'relative'``. Default is ``'absolute'``.
 
-  - **ground_truth**: whether the featured problem is the ground truth or not in the ``'quantized'`` feature. Default is ``true``.
+  - **ground_truth**: whether the featured problem is the ground truth or not in the ``'quantized'`` feature. Default is ``true``. Known issue: with ``ground_truth`` true and nonlinear constraints, the violations in the history are read through the functions of the solver and use up its budget of constraint evaluations, so that the results differ from those of Python 1.3.7 and of 2.x. This is kept, because this version reproduces the results of the paper.
 
   - **mod_x0**: the modifier function to modify the inital guess in the ``'custom'`` feature. It should be a function handle
 

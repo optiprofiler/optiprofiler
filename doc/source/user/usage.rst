@@ -89,6 +89,43 @@ workers instead of all workers. For the most reproducible timing experiments,
 set ``options.n_jobs`` explicitly, for example ``options.n_jobs = 1`` for
 sequential runs.
 
+.. _mat_solver_evaluations:
+
+The evaluations of a solver
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Each evaluation that a solver asks for calls the objective function of the
+problem once. The history records the value from which the value for the solver
+was made; if your function returns a different value each time, for example
+because it runs a simulation, the history therefore holds what the solver saw.
+A few things cost more:
+
+- With ``'quantized'`` and ``ground_truth`` false, the solver and the history use
+  values at different points, so the function is called twice.
+- A nonlinear constraint function is called once when the solver asks for it, and
+  once more with each evaluation of the objective, to record the violation.
+  ``'unrelaxable_constraints'`` needs one more call to see whether the constraints
+  hold.
+- In a ``'custom'`` feature, your own functions add the calls that they make.
+
+OptiProfiler counts and records every call of the functions that it gives to a
+solver. A solver must therefore call them in the MATLAB process in which it was
+called, and not on the workers of a parallel pool: with ``parfor``, ``parfeval``
+or an option such as ``UseParallel``. Such a call ends in the error
+``OptiProfiler:EvaluationElsewhere``, and the run counts as failed; otherwise the
+missing evaluations would make the solver look much better than it is. A
+``parfor`` that stays in the process of the solver, because there is no pool or
+because the benchmark itself solves the problems in parallel, does no harm. To
+use several processors, let the benchmark solve several problems at once with
+``options.n_jobs``.
+
+One known issue concerns the feature ``'quantized'`` with ``ground_truth`` true (the
+default) and nonlinear constraints: here the violations in the history are read
+through the functions of the solver and use up its budget of constraint
+evaluations. Results of this version in this case differ from those of Python 1.3.7
+and of 2.x. The code is kept because this version reproduces the results of the
+paper.
+
 
 Example 3: useful option **load**
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -213,3 +250,6 @@ Then pass the wrappers to ``benchmark`` as ordinary solvers:
     options.n_jobs = 1;
     options.solver_names = {'fmincon short', 'fmincon long'};
     scores = benchmark({@fmincon_short, @fmincon_long}, options)
+
+A few problems of S2MPJ with constraints are not the CUTEst problems of the same names;
+see :ref:`s2mpj_differences`.
