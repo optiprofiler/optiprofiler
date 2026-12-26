@@ -49,6 +49,7 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
     % Among the abnormal terminations, the runs that ended because the package refused an evaluation
     % at two times the budget; the report lists them apart from the failures of a solver.
     solver_evaluation_limit_stops = false(n_solvers, n_runs);
+    refused_evaluations = false(n_solvers, n_runs);
 
     % The number of real runs for each solver, which is determined by feature and solver_isrand.
     real_n_runs = n_runs * ones(n_solvers, 1);
@@ -101,6 +102,8 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
             % punished there. Falling back to x0 is the most basic choice
             % that is solver-independent.
             x = featured_problem.x0;
+            % From here on, a copy of the problem on a worker of a parallel pool refuses to evaluate.
+            featured_problem.recordRun();
             % Solver callbacks may change warning settings or throw. A caller's
             % disabled warnings must not become enabled after a benchmark.
             warning_state = warning;
@@ -158,6 +161,7 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
                     solver_abnormal_terminations(i_solver, i_run) = true;
                     solver_output_fallbacks(i_solver, i_run) = true;
                     solver_evaluation_limit_stops(i_solver, i_run) = featured_problem.evaluation_limit_reached;
+                    refused_evaluations(i_solver, i_run) = isRefusedEvaluation(Exception);
                     if profile_options.(ProfileOptionKey.SOLVER_VERBOSE.value) ~= 0
                         printOptiProfilerMessage('WARNING', sprintf('An error occurred while solving %s with %s (run %d/%d): %s', problem_name, solver_log_names{i_solver}, i_run, real_n_runs(i_solver), shortenMessageForLog(Exception.message)));
                     end
@@ -269,6 +273,7 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
                 solver_abnormal_terminations(i_solver, j) = solver_abnormal_terminations(i_solver, 1);
                 solver_output_fallbacks(i_solver, j) = solver_output_fallbacks(i_solver, 1);
                 solver_evaluation_limit_stops(i_solver, j) = solver_evaluation_limit_stops(i_solver, 1);
+                refused_evaluations(i_solver, j) = refused_evaluations(i_solver, 1);
             end
         end
     end
@@ -305,6 +310,8 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
     result.solver_abnormal_termination = solver_abnormal_terminations;
     result.solver_output_fallback = solver_output_fallbacks;
     result.solver_evaluation_limit_stop = solver_evaluation_limit_stops;
+    % For one warning of the library (see solveAllProblems); not saved with the experiment.
+    result.refused_evaluations = refused_evaluations;
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%% History plots of the computation %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -312,5 +319,20 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
 
     if is_plot && strcmp(profile_options.(ProfileOptionKey.DRAW_HIST_PLOTS.value), 'parallel')
         exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, profile_options, path_hist_plots)
+    end
+end
+
+function refused = isRefusedEvaluation(err)
+% Whether an error, or an error that caused it, is the refusal of an evaluation (see FeaturedProblem).
+% The errors of a worker arrive with their identifier, or as the remote cause of a parallel error;
+% a solver may put them into the message of an error of its own.
+    refused = strcmp(err.identifier, 'OptiProfiler:EvaluationElsewhere') || ...
+        contains(err.message, 'The functions that OptiProfiler gives to a solver were called on a worker');
+    causes = err.cause;
+    if isprop(err, 'remotecause')
+        causes = [causes(:); err.remotecause(:)];
+    end
+    for i = 1:numel(causes)
+        refused = refused || isRefusedEvaluation(causes{i});
     end
 end
