@@ -260,3 +260,6 @@ Then pass the wrappers to ``benchmark`` as ordinary solvers:
     options.n_jobs = 1;
     options.solver_names = {'fmincon short', 'fmincon long'};
     scores = benchmark({@fmincon_short, @fmincon_long}, options)
+
+A few problems of S2MPJ with constraints are not the CUTEst problems of the same names;
+see :ref:`s2mpj_differences`.
