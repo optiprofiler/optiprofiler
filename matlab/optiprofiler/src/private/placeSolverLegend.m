@@ -19,7 +19,10 @@ function placeSolverLegend(ax, n_solvers, default_location)
             lgd.FontSize = 6;
         end
     else
-        legend(ax, 'Location', chooseLegendLocation(ax, default_location), 'Interpreter', 'latex');
+        lgd = legend(ax, 'Location', chooseLegendLocation(ax, default_location), 'Interpreter', 'latex');
+    end
+    if needsPlainText(get(lgd, 'String'))
+        set(lgd, 'Interpreter', 'none');
     end
 end
 
