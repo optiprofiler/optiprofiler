@@ -118,17 +118,16 @@ def test_latest_orders_collision_suffixes_numerically(saved_same_second_runs):
 
 
 def test_failed_data_write_does_not_publish_load_marker(saved_same_second_runs, monkeypatch):
-    import h5py
+    from optiprofiler import loader
     root, markers, _ = saved_same_second_runs
-    real_file = h5py.File
 
     def fail_output_write(name, mode='r', *args, **kwargs):
-        if mode == 'w' and 'data_for_loading.h5' in Path(name).name:
+        if 'w' in mode and 'data_for_loading.h5' in Path(name).name:
             raise OSError('simulated output filesystem failure')
-        return real_file(name, mode, *args, **kwargs)
+        return open(name, mode, *args, **kwargs)
 
-    monkeypatch.setattr(h5py, 'File', fail_output_write)
-    with pytest.raises(RuntimeError, match='Failed to save the experiment'):
+    monkeypatch.setattr(loader, 'open', fail_output_write, raising=False)
+    with pytest.raises(RuntimeError, match='Failed to save the experiment.*simulated output filesystem failure'):
         benchmark(None, load='latest', benchmark_id='saved',
                   draw_hist_plots='none', silent=True, max_tol_order=1,
                   summarize_performance_profiles=False, summarize_data_profiles=False)

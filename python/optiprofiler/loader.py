@@ -1,3 +1,4 @@
+import io
 import os
 import re
 import fnmatch
@@ -844,8 +845,23 @@ def save_results_to_h5(results_plibs: List[Dict[str, Any]], file_path: str) -> N
 
 
 def _write_results_to_h5(results_plibs, file_path):
-    """Serialize the existing archive schema into an unpublished file."""
-    with h5py.File(file_path, 'w') as f:
+    """
+    Serialize the existing archive schema into an unpublished file.
+
+    HDF5 builds the archive in memory, and Python writes the finished bytes. When HDF5 writes the
+    file itself and the disk is full (or a quota or a limit of the file size is reached), it
+    can end the process with a segmentation fault instead of an error (seen with h5py 3.16 and
+    HDF5 2.0), and the user would not learn why the results are lost.
+    """
+    archive = io.BytesIO()
+    _write_results_to_h5_file(results_plibs, archive)
+    with open(file_path, 'wb') as stream:
+        stream.write(archive.getbuffer())
+
+
+def _write_results_to_h5_file(results_plibs, file):
+    """Write the archive to a file or a file-like object with HDF5."""
+    with h5py.File(file, 'w') as f:
         # Save each problem library
         for i, plib in enumerate(results_plibs):
             plib_group = f.create_group(f'plib_{i}')
