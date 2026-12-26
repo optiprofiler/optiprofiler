@@ -208,6 +208,11 @@ is. To use several processors, let the benchmark solve several problems at once
 with ``n_jobs``. To limit the time of a solver, look at the clock in its own
 process, for example in a function of yours that calls ``fun``.
 
+A solver may call these functions from several threads, for example with a
+``ThreadPoolExecutor`` or with ``workers=pool.map`` for a thread pool in SciPy. The
+calls are then served one after the other, so this does not save time. When the
+solver has returned, its threads can evaluate no more.
+
 .. _py_composing_features:
 
 Composing features
