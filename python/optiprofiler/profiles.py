@@ -30,6 +30,7 @@ from matplotlib.backends import backend_pdf
 from matplotlib.ticker import MaxNLocator, FuncFormatter
 
 from .opclasses import Feature, Problem, FeaturedProblem
+from .recording import is_refused_evaluation, recorded_run
 from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, worker_context, shorten_log_message, format_log_prefix, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
 from .profile_utils import check_validity_problem_options, check_validity_profile_options, check_post_load_profile_options, get_default_problem_options, get_default_profile_options, compute_merit_values, create_stamp, merge_pdfs_with_pypdf, write_report, process_results, init_readme, add_to_readme, add_note_to_readme, compute_scores, _custom_problem_library_dir
@@ -263,6 +264,11 @@ def _benchmark(
           constraint functions accepting a 1-D array and returning a 1-D array.
 
         All vectors and matrices mentioned above are `numpy.ndarray`.
+
+        A solver must call these functions in the process in which it was
+        called, because every call is recorded. A call from another process
+        (`multiprocessing`, or an option such as ``workers=2``) is refused,
+        and the run counts as failed. Use ``n_jobs`` to use several processors.
 
         If the ``load`` option is provided, solvers can be None,
         in which case data from a previous experiment will be loaded to generate profiles.
@@ -1213,6 +1219,9 @@ def _benchmark(
         if not profile_options[ProfileOption.SILENT]:
             _log_solver_aliases(logger, solver_names, profile_options_log[_SOLVER_LOG_NAMES_KEY])
         result = _solve_one_problem(solvers, problem, feature, problem.name, len(problem.name), profile_options_log, True, path_hist_plots)
+        _warn_about_unrecorded_evaluations(result.pop(_REFUSED_EVALUATIONS_KEY)[None],
+                                           ((result['n_eval'] == 0) & ~result['solver_output_fallback'])[None],
+                                           f'the problem "{problem.name}"', solver_names)
 
         if not profile_options[ProfileOption.SCORE_ONLY]:
             # We move the history plots to the feature directory.
@@ -1333,6 +1342,9 @@ def _benchmark(
             # If there are no problems selected or solved, skip the rest of the code, and continue to the next library.
             if results_plib is None:
                 continue
+            _warn_about_unrecorded_evaluations(results_plib.pop(_REFUSED_EVALUATIONS_KEY),
+                                               (results_plib['n_evals'] == 0) & ~results_plib['solver_output_fallbacks'],
+                                               f'the problems of "{plib}"', profile_options[ProfileOption.SOLVER_NAMES])
 
             # Compute the merit values.
             merit_fun = profile_options[ProfileOption.MERIT_FUN]
@@ -1354,6 +1366,8 @@ def _benchmark(
                     logger.info('')
                     logger.info(f'Start testing problems from the problem library "{plib}" with "plain" feature.')
                 results_plib_plain = _solve_all_problems(solvers, plib, feature_plain, problem_options, profile_options, False, None, log_queue=log_queue, log_handlers=log_handlers)
+                if results_plib_plain:
+                    results_plib_plain.pop(_REFUSED_EVALUATIONS_KEY)
                 if not results_plib_plain or len(results_plib_plain['problem_names']) == 0:
                     if not profile_options[ProfileOption.SILENT]:
                         logger.warning(f'No plain baseline was obtained from "{plib}"; keeping the featured results without a plain reference.')
@@ -2326,6 +2340,7 @@ def _solve_all_problems(solvers, plib, feature, problem_options, profile_options
         r.get('solver_evaluation_limit_stop', np.zeros((n_solvers, n_runs), dtype=bool))
         for r in results
     ])
+    refused_evaluations = np.array([r[_REFUSED_EVALUATIONS_KEY] for r in results])
 
     if n_problems > 0:
         max_max_eval = int(np.ceil(max_eval_factor * np.max(problem_dims)))
@@ -2384,8 +2399,42 @@ def _solve_all_problems(solvers, plib, feature, problem_options, profile_options
     results['solver_abnormal_terminations'] = solver_abnormal_terminations
     results['solver_output_fallbacks'] = solver_output_fallbacks
     results['solver_evaluation_limit_stops'] = solver_evaluation_limit_stops
+    # For the warnings of the caller, who removes it: it is not saved with the experiment.
+    results[_REFUSED_EVALUATIONS_KEY] = refused_evaluations
 
     return results
+
+
+# The runs that ended because the solver evaluated where nothing can be recorded, in the result of a task.
+_REFUSED_EVALUATIONS_KEY = '_refused_evaluations'
+
+
+def _warn_about_unrecorded_evaluations(refused, unrecorded, where, solver_names):
+    """
+    One warning for the runs whose evaluations were refused, and one for those without any evaluation.
+
+    Both arrays of flags have the axes (problem, solver, run). `silent` does not suppress the
+    warnings: the message of the single run is not shown then, and the scores would be a riddle.
+    """
+    def describe(flags):
+        names = [solver_names[i] for i in np.flatnonzero(np.any(flags, axis=(0, 2)))]
+        return f'{int(np.sum(flags))} of the {flags.size} solver runs on {where}', ', '.join(names)
+
+    logger = get_logger(__name__)
+    if np.any(refused):
+        runs, names = describe(refused)
+        logger.warning(
+            f'{runs} called the functions of a problem in another process, or through a copy of them ({names}). Such '
+            'evaluations cannot be recorded, so OptiProfiler refuses them, and these runs count as failed. Let the solver '
+            'evaluate in its own process, and use the option n_jobs to use several processors.'
+        )
+    if np.any(unrecorded):
+        runs, names = describe(unrecorded)
+        logger.warning(
+            f'{runs} returned a point although no evaluation of the objective function was recorded ({names}). The '
+            'output-based profiles charge such a run a single evaluation. This also happens when a solver evaluates in '
+            'other processes, which OptiProfiler refuses, and catches the error.'
+        )
 
 
 def _solve_one_problem_wrapper(solvers, feature, problem_name, len_problem_names, profile_options, is_plot, path_hist_plots, plib, custom_problem_libs_path=None):
@@ -2571,6 +2620,7 @@ def _solve_one_problem(solvers, problem, feature, problem_name, len_problem_name
     # evaluation at two times the budget; the report lists them apart from the failures of
     # a solver.
     solver_evaluation_limit_stops = np.full((n_solvers, n_runs), False)
+    refused_evaluations = np.full((n_solvers, n_runs), False)
 
     # The number of real runs for each solver, which is determined by feature and solver_isrand.
     real_n_runs = np.array([
@@ -2610,16 +2660,18 @@ def _solve_one_problem(solvers, problem, feature, problem_name, len_problem_name
             fun_inits[i_run] = featured_problem.fun_init
             maxcv_inits[i_run] = featured_problem.maxcv_init
 
-            # Define a function to call the solver.
+            # Define a function to call the solver. Its functions answer only during this call, in this
+            # process: evaluations elsewhere would be missing in the history.
             def call_solver():
-                if problem_type == 'u':
-                    return solvers[i_solver](featured_problem.fun, featured_problem.x0)
-                elif problem_type == 'b':
-                    return solvers[i_solver](featured_problem.fun, featured_problem.x0, featured_problem.xl, featured_problem.xu)
-                elif problem_type == 'l':
-                    return solvers[i_solver](featured_problem.fun, featured_problem.x0, featured_problem.xl, featured_problem.xu, featured_problem.aub, featured_problem.bub, featured_problem.aeq, featured_problem.beq)
-                elif problem_type == 'n':
-                    return solvers[i_solver](featured_problem.fun, featured_problem.x0, featured_problem.xl, featured_problem.xu, featured_problem.aub, featured_problem.bub, featured_problem.aeq, featured_problem.beq, featured_problem.cub, featured_problem.ceq)              
+                with recorded_run(featured_problem):
+                    if problem_type == 'u':
+                        return solvers[i_solver](featured_problem.fun, featured_problem.x0)
+                    elif problem_type == 'b':
+                        return solvers[i_solver](featured_problem.fun, featured_problem.x0, featured_problem.xl, featured_problem.xu)
+                    elif problem_type == 'l':
+                        return solvers[i_solver](featured_problem.fun, featured_problem.x0, featured_problem.xl, featured_problem.xu, featured_problem.aub, featured_problem.bub, featured_problem.aeq, featured_problem.beq)
+                    elif problem_type == 'n':
+                        return solvers[i_solver](featured_problem.fun, featured_problem.x0, featured_problem.xl, featured_problem.xu, featured_problem.aub, featured_problem.bub, featured_problem.aeq, featured_problem.beq, featured_problem.cub, featured_problem.ceq)
 
             # Solve the problem with the solver.
             #
@@ -2678,6 +2730,7 @@ def _solve_one_problem(solvers, problem, feature, problem_name, len_problem_name
                         solver_output_fallbacks[i_solver, i_run] = True
                         solver_evaluation_limit_stops[i_solver, i_run] = bool(
                             getattr(featured_problem, '_evaluation_limit_reached', False))
+                        refused_evaluations[i_solver, i_run] = is_refused_evaluation(exc)
                         if profile_options[ProfileOption.SOLVER_VERBOSE] >= 1:
                             logger.warning(
                                 f'An error occurred while solving {problem_name} with {solver_log_names[i_solver]} '
@@ -2794,6 +2847,7 @@ def _solve_one_problem(solvers, problem, feature, problem_name, len_problem_name
                 solver_abnormal_terminations[i_solver, j] = solver_abnormal_terminations[i_solver, 0]
                 solver_output_fallbacks[i_solver, j] = solver_output_fallbacks[i_solver, 0]
                 solver_evaluation_limit_stops[i_solver, j] = solver_evaluation_limit_stops[i_solver, 0]
+                refused_evaluations[i_solver, j] = refused_evaluations[i_solver, 0]
 
     # Complete fun_inits / maxcv_inits when real_n_runs[i_solver] < n_runs
     # for *every* solver (which forces real_n_runs[i_solver] == 1 for all
@@ -2828,6 +2882,7 @@ def _solve_one_problem(solvers, problem, feature, problem_name, len_problem_name
         'solver_abnormal_termination': solver_abnormal_terminations,
         'solver_output_fallback': solver_output_fallbacks,
         'solver_evaluation_limit_stop': solver_evaluation_limit_stops,
+        _REFUSED_EVALUATIONS_KEY: refused_evaluations,
     }
 
     # Draw the history plots if required.
