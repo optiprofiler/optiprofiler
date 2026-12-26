@@ -12,6 +12,7 @@ This guide explains how to :ref:`install <install>` and use OptiProfiler. For us
     installation
     usage_python
     usage
+    s2mpj
 
 .. toctree::
     :hidden:
