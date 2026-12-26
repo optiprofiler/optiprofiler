@@ -138,8 +138,15 @@ def truncate_solvers(results_plib: Dict[str, Any], solvers_to_load: List[int]) -
     return results_plib
 
 
-def truncate_problems(results_plib: Dict[str, Any], problem_options: Dict[str, Any]) -> Dict[str, Any]:
-    """Truncate the loaded data by the 'problem_options' field."""
+def truncate_problems(results_plib: Dict[str, Any], problem_options: Dict[str, Any], kept_names=None) -> Dict[str, Any]:
+    """
+    Truncate the loaded data by the 'problem_options' field.
+
+    The results of the plain feature keep the problems `kept_names`, those that the experiment keeps.
+    They cannot be filtered by themselves: a feature can change the type of a problem and the numbers of its
+    constraints (a rotation turns bounds into linear constraints), and a filter would then drop the baseline of
+    problems that stay in the experiment.
+    """
     # Create a copy to avoid modifying the original
     results_plib = results_plib.copy()
     
@@ -252,6 +259,9 @@ def truncate_problems(results_plib: Dict[str, Any], problem_options: Dict[str, A
             if name in problem_options[ProblemOption.EXCLUDELIST.value]:
                 p_to_load[i] = False
     
+    if kept_names is not None:
+        p_to_load = np.array([name in kept_names for name in results_plib['problem_names']], dtype=bool)
+
     # Apply the mask to truncate the data
     p_to_load = np.where(p_to_load)[0]  # Convert boolean mask to indices
     
@@ -686,7 +696,8 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
     for i, results_plib in enumerate(results_plibs):
         results_plibs[i] = truncate_problems(results_plib, problem_options)
         if 'results_plib_plain' in results_plib:
-            results_plibs[i]['results_plib_plain'] = truncate_problems(results_plib['results_plib_plain'], problem_options)
+            results_plibs[i]['results_plib_plain'] = truncate_problems(
+                results_plib['results_plib_plain'], problem_options, set(results_plibs[i]['problem_names']))
     if ProblemOption.PROBLEM_NAMES.value in problem_options:
         retained = {name for results_plib in results_plibs for name in results_plib['problem_names']}
         excluded = set(problem_options.get(ProblemOption.EXCLUDELIST.value, []))
