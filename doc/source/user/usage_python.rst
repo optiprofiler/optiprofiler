@@ -392,3 +392,11 @@ To enable parallel execution, define these callables as module-level
 functions using ``def``. For parametrized solvers, use a closure
 factory (see :ref:`py_example4`) or :func:`functools.partial` instead
 of a lambda.
+
+.. _py_s2mpj_note:
+
+Some S2MPJ problems are not the CUTEst problems of the same names
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+See :ref:`s2mpj_differences` for the problems, all of them with constraints, and for the way to
+leave them out.
