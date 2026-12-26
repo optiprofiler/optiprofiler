@@ -2723,7 +2723,11 @@ def _solve_one_problem(solvers, problem, feature, problem_name, len_problem_name
                         else:
                             with open(os.devnull, 'w') as devnull, redirect_stdout(devnull), redirect_stderr(devnull):
                                 x = call_solver()
-                    except Exception as exc:
+                    except (Exception, SystemExit) as exc:
+                        # A solver that calls sys.exit() has failed like one that raises an
+                        # error; SystemExit is not an Exception and would end the script of the
+                        # user, without a message, and lose the results of all other runs.
+                        #
                         # Mark this (solver, run) as abnormally terminated;
                         # ``x`` keeps its pre-assigned ``featured_problem.x0``
                         # value and the fallback flag will also be set
@@ -2736,7 +2740,8 @@ def _solve_one_problem(solvers, problem, feature, problem_name, len_problem_name
                         if profile_options[ProfileOption.SOLVER_VERBOSE] >= 1:
                             logger.warning(
                                 f'An error occurred while solving {problem_name} with {solver_log_names[i_solver]} '
-                                f'(run {i_run + 1}/{real_n_runs[i_solver]}): {_shorten_log_message(exc)}'
+                                f'(run {i_run + 1}/{real_n_runs[i_solver]}): '
+                                + (f'The solver called sys.exit({exc.code!r}).' if isinstance(exc, SystemExit) else _shorten_log_message(exc))
                             )
 
                     # Mirror MATLAB's ``if isempty(x)`` guard: when the
