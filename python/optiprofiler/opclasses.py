@@ -8,7 +8,7 @@ from numpy.linalg import lstsq
 from scipy.optimize import Bounds, LinearConstraint, NonlinearConstraint, minimize
 from scipy import __version__ as _SCIPY_VERSION
 
-from .recording import recorded_query
+from .recording import QueryLock, recorded_query, refuse_unrecorded_evaluation
 from .utils import FeatureName, FeatureOption, get_logger, shorten_log_message
 
 
@@ -2485,6 +2485,7 @@ class FeaturedProblem(Problem):
 
         # The mark by which `benchmark` lets the functions answer its solver only (see `recorded_run`).
         self._home = None
+        self._query_lock = QueryLock()
 
         # Store the histories of the objective function values, nonlinear
         # constraints, and maximum constraint violations.
@@ -2742,11 +2743,14 @@ class FeaturedProblem(Problem):
 
         # We should not store the modified value because the performance of an optimization solver
         # should be measured using the original objective function.
-        self._fun_hist.append(f_true)
         try:
-            self._maxcv_hist.append(self.maxcv(x))
+            maxcv = self.maxcv(x)
         except Exception:
-            self._maxcv_hist.append(np.nan)
+            maxcv = np.nan
+        # An evaluation that has outlasted the run by more than the end of the run waits is not recorded.
+        refuse_unrecorded_evaluation(self)
+        self._fun_hist.append(f_true)
+        self._maxcv_hist.append(maxcv)
 
         return f
 
