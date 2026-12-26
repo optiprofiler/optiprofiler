@@ -299,16 +299,18 @@ classdef FeaturedProblem < Problem
             % Evaluate the modified the objective function value according to the feature and return the
             % modified value. We should not store the modified value because the performance 
             % of an optimization solver should be measured using the original objective function.
-            f = obj.feature.modifier_fun(A * x + b, obj.seed, obj.problem, obj.n_eval_fun);
+            [f, base] = obj.feature.modifier_fun(A * x + b, obj.seed, obj.problem, obj.n_eval_fun);
             obj.last_fun = f;
 
-            % Evaluate the objective function and store the results.
-            f_true = obj.problem.fun(A * x + b);
-
-            % If the feature is 'quantized' and the option ``ground_truth'' is set to true, we should
-            % set f_true to f.
+            % If the feature is 'quantized' and the option ``ground_truth'' is set to true, the truth is
+            % f. Otherwise it is the value of the original objective function, which the feature has
+            % computed already unless it evaluated the function at another point.
             if strcmp(obj.feature.name, FeatureName.QUANTIZED.value) && obj.feature.options.(FeatureOptionKey.GROUND_TRUTH.value)
                 f_true = f;
+            elseif ~isempty(base)
+                f_true = base{1};
+            else
+                f_true = obj.problem.fun(A * x + b);
             end
             obj.fun_hist = [obj.fun_hist, f_true];
             try
@@ -350,20 +352,19 @@ classdef FeaturedProblem < Problem
             [A, b] = obj.feature.modifier_affine(obj.seed, obj.problem);
 
             % Evaluate the nonlinear inequality constraints and store the results.
-            cub_ = obj.feature.modifier_cub(A * x + b, obj.seed, obj.problem, obj.n_eval_cub);
+            [cub_, base] = obj.feature.modifier_cub(A * x + b, obj.seed, obj.problem, obj.n_eval_cub);
             obj.last_cub = cub_;
-            
-            % Evaluate the nonlinear inequality constraints and store the results.
-            cub_true = obj.problem.cub(A * x + b);
-
-            % If the feature is 'quantized' and the option ``ground_truth'' is set to true, we should
-            % use the modified constraint violation.
-            if strcmp(obj.feature.name, FeatureName.QUANTIZED.value) && obj.feature.options.(FeatureOptionKey.GROUND_TRUTH.value)
-                cub_true = cub_;
-            end
 
             % Record the history of the nonlinear inequality constraints only when `record_hist` is true.
             if nargin < 3 || record_hist
+                % The truth is chosen as for the objective function.
+                if strcmp(obj.feature.name, FeatureName.QUANTIZED.value) && obj.feature.options.(FeatureOptionKey.GROUND_TRUTH.value)
+                    cub_true = cub_;
+                elseif ~isempty(base)
+                    cub_true = base{1};
+                else
+                    cub_true = obj.problem.cub(A * x + b);
+                end
                 obj.cub_hist = [obj.cub_hist, cub_true];
             end
         end
@@ -400,20 +401,19 @@ classdef FeaturedProblem < Problem
             [A, b] = obj.feature.modifier_affine(obj.seed, obj.problem);
 
             % Evaluate the nonlinear equality constraints and store the results.
-            ceq_ = obj.feature.modifier_ceq(A * x + b, obj.seed, obj.problem, obj.n_eval_ceq);
+            [ceq_, base] = obj.feature.modifier_ceq(A * x + b, obj.seed, obj.problem, obj.n_eval_ceq);
             obj.last_ceq = ceq_;
-
-            % Evaluate the nonlinear equality constraints and store the results.
-            ceq_true = obj.problem.ceq(A * x + b);
-
-            % If the Feature is ``quantized'' and the option ``ground_truth'' is set to true, we should
-            % use the modified constraint violation.
-            if strcmp(obj.feature.name, FeatureName.QUANTIZED.value) && obj.feature.options.(FeatureOptionKey.GROUND_TRUTH.value)
-                ceq_true = ceq_;
-            end
 
             % Record the history of the nonlinear equality constraints only when `record_hist` is true.
             if nargin < 3 || record_hist
+                % The truth is chosen as for the objective function.
+                if strcmp(obj.feature.name, FeatureName.QUANTIZED.value) && obj.feature.options.(FeatureOptionKey.GROUND_TRUTH.value)
+                    ceq_true = ceq_;
+                elseif ~isempty(base)
+                    ceq_true = base{1};
+                else
+                    ceq_true = obj.problem.ceq(A * x + b);
+                end
                 obj.ceq_hist = [obj.ceq_hist, ceq_true];
             end
         end
