@@ -441,9 +441,11 @@ classdef FeaturedProblem < Problem
             end
 
             if ~isempty(obj.final_view)
+                obj.final_view.endQuery();
                 f = obj.final_view.fun(x);
                 obj.last_fun = f;
                 obj.fun_hist = [obj.fun_hist,obj.final_view.referenceValue('fun',x)];
+                obj.final_view.endQuery();
                 try
                     obj.maxcv_hist = [obj.maxcv_hist,obj.final_view.referenceMaxcv(x)];
                 catch err
@@ -461,13 +463,16 @@ classdef FeaturedProblem < Problem
             % Evaluate the modified the objective function value according to the feature and return the
             % modified value. We should not store the modified value because the performance 
             % of an optimization solver should be measured using the original objective function.
-            f = obj.kernel.modifier_fun(A * x + b, obj.seed, obj.problem, obj.n_eval_fun);
+            [f, base] = obj.kernel.modifier_fun(A * x + b, obj.seed, obj.problem, obj.n_eval_fun);
             obj.last_fun = f;
 
             % If the feature is 'quantized' and the option ``ground_truth'' is set to true, the
             % truth is f. Otherwise, evaluate the objective function.
             if strcmp(obj.kernel.name, FeatureName.QUANTIZED.value) && obj.kernel.options.(FeatureOptionKey.GROUND_TRUTH.value)
                 f_true = f;
+            elseif ~isempty(base)
+                % The value from which the feature made the observation.
+                f_true = base{1};
             else
                 f_true = obj.problem.fun(A * x + b);
             end
@@ -517,11 +522,13 @@ classdef FeaturedProblem < Problem
             end
 
             if ~isempty(obj.final_view)
+                obj.final_view.endQuery();
                 cub_ = obj.final_view.cub(x);
                 obj.last_cub = cub_;
                 if nargin < 3 || record_hist
                     obj.cub_hist = [obj.cub_hist,obj.final_view.referenceValue('cub',x)];
                 end
+                obj.final_view.endQuery();
                 return
             end
 
@@ -531,7 +538,7 @@ classdef FeaturedProblem < Problem
             [A, b] = obj.kernel.modifier_affine(obj.seed, obj.problem);
 
             % Evaluate the nonlinear inequality constraints and store the results.
-            cub_ = obj.kernel.modifier_cub(A * x + b, obj.seed, obj.problem, obj.n_eval_cub);
+            [cub_, base] = obj.kernel.modifier_cub(A * x + b, obj.seed, obj.problem, obj.n_eval_cub);
             obj.last_cub = cub_;
             
             % Record the history of the nonlinear inequality constraints only when `record_hist` is true.
@@ -541,6 +548,8 @@ classdef FeaturedProblem < Problem
                 % truth is cub_. Otherwise, evaluate the nonlinear inequality constraints.
                 if strcmp(obj.kernel.name, FeatureName.QUANTIZED.value) && obj.kernel.options.(FeatureOptionKey.GROUND_TRUTH.value)
                     cub_true = cub_;
+                elseif ~isempty(base)
+                    cub_true = base{1};
                 else
                     cub_true = obj.problem.cub(A * x + b);
                 end
@@ -585,11 +594,13 @@ classdef FeaturedProblem < Problem
             end
 
             if ~isempty(obj.final_view)
+                obj.final_view.endQuery();
                 ceq_ = obj.final_view.ceq(x);
                 obj.last_ceq = ceq_;
                 if nargin < 3 || record_hist
                     obj.ceq_hist = [obj.ceq_hist,obj.final_view.referenceValue('ceq',x)];
                 end
+                obj.final_view.endQuery();
                 return
             end
 
@@ -599,7 +610,7 @@ classdef FeaturedProblem < Problem
             [A, b] = obj.kernel.modifier_affine(obj.seed, obj.problem);
 
             % Evaluate the nonlinear equality constraints and store the results.
-            ceq_ = obj.kernel.modifier_ceq(A * x + b, obj.seed, obj.problem, obj.n_eval_ceq);
+            [ceq_, base] = obj.kernel.modifier_ceq(A * x + b, obj.seed, obj.problem, obj.n_eval_ceq);
             obj.last_ceq = ceq_;
 
             % Record the history of the nonlinear equality constraints only when `record_hist` is true.
@@ -609,6 +620,8 @@ classdef FeaturedProblem < Problem
                 % truth is ceq_. Otherwise, evaluate the nonlinear equality constraints.
                 if strcmp(obj.kernel.name, FeatureName.QUANTIZED.value) && obj.kernel.options.(FeatureOptionKey.GROUND_TRUTH.value)
                     ceq_true = ceq_;
+                elseif ~isempty(base)
+                    ceq_true = base{1};
                 else
                     ceq_true = obj.problem.ceq(A * x + b);
                 end

@@ -60,9 +60,9 @@ classdef TestConstraintCountInvariant < matlab.unittest.TestCase
         end
 
         function unrecordedQueriesSkipReferenceReads(testCase, strategy)
-            % record_hist=false must not read the reference (truth) value: a
-            % recorded query costs exactly one more Problem-level constraint
-            % evaluation than an unrecorded one, as in Python.
+            % record_hist=false must not read the reference (truth) value. A
+            % recorded query does not cost more either: the reference is at the
+            % point of the observation and takes the value read there, as in Python.
             setappdata(0, 'TestConstraintCountInvariantCalls', 0);
             cleanup = onCleanup(@() rmappdata(0, 'TestConstraintCountInvariantCalls')); %#ok<NASGU>
             constraint = @(x) TestConstraintCountInvariant.countedConstraint(x);
@@ -78,8 +78,8 @@ classdef TestConstraintCountInvariant < matlab.unittest.TestCase
                 setappdata(0, 'TestConstraintCountInvariantCalls', 0);
                 fp.(channel{1})(1);
                 recorded = getappdata(0, 'TestConstraintCountInvariantCalls');
-                testCase.verifyEqual(recorded - unrecorded, one_evaluation, ...
-                    sprintf('%s: %d recorded vs %d unrecorded calls (%d per evaluation)', channel{1}, recorded, unrecorded, one_evaluation));
+                testCase.verifyEqual([recorded, unrecorded], [one_evaluation, one_evaluation], ...
+                    sprintf('%s: %d recorded and %d unrecorded calls (%d per evaluation)', channel{1}, recorded, unrecorded, one_evaluation));
             end
         end
 

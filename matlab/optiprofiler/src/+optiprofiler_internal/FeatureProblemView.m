@@ -13,6 +13,9 @@ classdef FeatureProblemView < Problem
         affine_shift
         is_affine = false
         served = struct('fun',0,'cub',0,'ceq',0)
+        % The first point and value that the root read for each channel in the
+        % query in progress: the reference is nearly always at the same point.
+        read = struct('fun',{{}},'cub',{{}},'ceq',{{}})
     end
     methods
         function obj = FeatureProblemView(predecessor,stage,run_seed)
@@ -92,6 +95,11 @@ classdef FeatureProblemView < Problem
             % the reference fact. The scoring channel itself is unchanged.
             x = obj.point(x);
             if isempty(obj.stage)
+                known = obj.read.(channel);
+                if ~isempty(known) && isequal(known{1},x)
+                    value = known{2};
+                    return
+                end
                 value = obj.predecessor.(channel)(x);
                 if ~strcmp(channel,'fun')
                     value = value(:);
@@ -102,6 +110,14 @@ classdef FeatureProblemView < Problem
                     x = obj.quantize(x);
                 end
                 value = obj.predecessor.referenceValue(channel,x);
+            end
+        end
+        function endQuery(obj)
+            % Forget the values read: the next query evaluates the functions again.
+            if isempty(obj.stage)
+                obj.read = struct('fun',{{}},'cub',{{}},'ceq',{{}});
+            else
+                obj.predecessor.endQuery();
             end
         end
         function varargout = maxcv(obj,x,detailed)
@@ -232,6 +248,9 @@ classdef FeatureProblemView < Problem
                 value = obj.predecessor.(channel)(x);
                 if ~strcmp(channel,'fun')
                     value = value(:);
+                end
+                if isempty(obj.read.(channel))
+                    obj.read.(channel) = {x,value};
                 end
                 return
             end
