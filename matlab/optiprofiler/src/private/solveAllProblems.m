@@ -70,6 +70,7 @@ function [results, n_selected] = solveAllProblems(solvers, plib, feature, proble
     len_problem_names = max(cellfun(@length, problem_names));
     profile_options_log = profile_options;
     profile_options_log.solver_log_names = getSolverLogNames(profile_options.(ProfileOptionKey.SOLVER_NAMES.value), len_problem_names);
+    profile_options_log.history_file_names = distinctHistoryFileNames(problem_names);
     max_eval_factor = profile_options.(ProfileOptionKey.MAX_EVAL_FACTOR.value);
     tmp_results = cell(1, n_problems);
     if ~profile_options.(ProfileOptionKey.SILENT.value)
