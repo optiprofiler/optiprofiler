@@ -40,7 +40,10 @@ classdef TestCheckValidityProfileOptions < matlab.unittest.TestCase
                 end
                 expected_n_jobs = 1;
                 if myCluster.NumWorkers > 1
-                    expected_n_jobs = max(2, floor(myCluster.NumWorkers / 2));
+                    % At most this many: the process may be limited to fewer processors or to little
+                    % memory (see TestDefaultWorkers).
+                    expected_n_jobs = min(options.n_jobs, max(2, floor(myCluster.NumWorkers / 2)));
+                    testCase.verifyGreaterThanOrEqual(options.n_jobs, 1);
                 end
             else
                 expected_n_jobs = 1;

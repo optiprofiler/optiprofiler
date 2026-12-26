@@ -209,11 +209,13 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - n_jobs: the number of parallel jobs to run the test. Default is a
 %         conservative number of workers, chosen as about half of the
 %         available workers (at least 2 when more than one worker is
-%         available). With `n_jobs` equal to 1 the problems are solved
-%         sequentially and the Parallel Computing Toolbox is not used. When
-%         the toolbox is not installed, or cannot be used (for example
-%         because no licence can be checked out), the problems are solved
-%         sequentially as well, with a warning.
+%         available). If no parallel pool is open, it is at most one for each
+%         2 GB of available memory where the system tells it (on Linux and
+%         Windows), because a worker takes almost as much. With `n_jobs`
+%         equal to 1 the problems are solved sequentially and the Parallel
+%         Computing Toolbox is not used. When the toolbox is not installed, or
+%         cannot be used (for example because no licence can be checked out),
+%         the problems are solved sequentially as well, with a warning.
 %       - normalized_scores: whether to normalize the scores of the solvers by
 %         the maximum score of the solvers. Default is true.
 %       - project_x0: whether to project the initial point to the feasible set.
@@ -1018,7 +1020,10 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
     end
     % Set default values for the unspecified options.
     problem_options = getDefaultProblemOptions(problem_options);
-    [profile_options, full_feature_stamp] = getDefaultProfileOptions(solvers, feature, profile_options);
+    [profile_options, full_feature_stamp, n_jobs_reason] = getDefaultProfileOptions(solvers, feature, profile_options);
+    if ~isempty(n_jobs_reason) && ~is_load && ~exist('problem', 'var') && ~profile_options.(ProfileOptionKey.SILENT.value)
+        printOptiProfilerMessage('INFO', sprintf('We set `n_jobs` to %d, because %s.', profile_options.(ProfileOptionKey.N_JOBS.value), n_jobs_reason));
+    end
     primary_plan = [];
     reference_plan = [];
     if ~is_load
