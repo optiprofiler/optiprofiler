@@ -32,8 +32,10 @@ classdef TestOutputWithoutEvaluation < matlab.unittest.TestCase
                 end
                 performance = curves{i_tol}.out.perf;
                 for j = 1:numel(performance)
-                    % Every performance ratio is one: the curve steps at zero on the logarithmic axis.
-                    testCase.verifyLessThan(abs(performance{j}(1, :)), 1e-12);
+                    % Every performance ratio is one: the curve steps at zero on the logarithmic axis,
+                    % which then ends at 1.1.
+                    testCase.verifyLessThan(abs(performance{j}(1, 1:end - 1)), 1e-12);
+                    testCase.verifyEqual(performance{j}(1, end), 1.1, 'AbsTol', 1e-12);
                 end
             end
             % Equal work: the two output-based performance and data profiles coincide.
