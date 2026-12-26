@@ -93,6 +93,15 @@ classdef FeaturedProblem < Problem
         last_fun
         last_cub
         last_ceq
+        % Whether the object serves a solver of `benchmark` (see recordRun).
+        serves_a_run = false
+    end
+
+    properties (GetAccess = private, SetAccess = private, Transient)
+
+        % True in the object itself. MATLAB does not copy a transient property to a worker of a
+        % parallel pool or to a file, so that a copy finds the default here.
+        is_the_original = false
     end
 
     properties (Hidden, GetAccess = public, SetAccess = private)
@@ -280,6 +289,7 @@ classdef FeaturedProblem < Problem
                 Modified objective function value.
             %}
 
+            obj.refuseCopy();
             if obj.real_n_eval_fun >= 2 * obj.max_eval
                 obj.evaluation_limit_reached = true;
                 error("MATLAB:FeaturedProblem:funExceedTerminationEval", "The number of the objective function evaluations has reached %d (two times the maximum function evaluations).", 2 * obj.max_eval);
@@ -335,6 +345,7 @@ classdef FeaturedProblem < Problem
                 Modified nonlinear inequality constraints.    
             %}
 
+            obj.refuseCopy();
             if obj.real_n_eval_cub >= 2 * obj.max_eval
                 obj.evaluation_limit_reached = true;
                 error("MATLAB:FeaturedProblem:cubExceedTerminationEval", "The number of the nonlinear inequality constraint evaluations has reached %d (two times the maximum function evaluations).", 2 * obj.max_eval);
@@ -384,6 +395,7 @@ classdef FeaturedProblem < Problem
                 Modified nonlinear equality constraints.
             %}
 
+            obj.refuseCopy();
             if obj.real_n_eval_ceq >= 2 * obj.max_eval
                 obj.evaluation_limit_reached = true;
                 error("MATLAB:FeaturedProblem:ceqExceedTerminationEval", "The number of the nonlinear equality constraint evaluations has reached %d (two times the maximum function evaluations).", 2 * obj.max_eval);
@@ -593,6 +605,15 @@ classdef FeaturedProblem < Problem
     end
 
     methods (Access = private)
+        function refuseCopy(obj)
+            % An evaluation through a copy cannot be recorded (see recordRun).
+            if obj.serves_a_run && ~obj.is_the_original
+                error('OptiProfiler:EvaluationElsewhere', ['The functions that OptiProfiler gives to a solver were called on a worker of a parallel ', ...
+                    'pool, or through a copy of them, where the evaluation cannot be recorded. Let the solver evaluate in the process in which ', ...
+                    'it was called, and use the option n_jobs to use several processors.']);
+            end
+        end
+
         function [A, point] = originalPoint(obj, x)
             % The matrix A and the point A * x + b of the original problem, if the feature changes
             % the variables ('permuted', 'linearly_transformed', 'custom' with mod_affine) and x is
@@ -608,6 +629,20 @@ classdef FeaturedProblem < Problem
                 [A, b] = obj.feature.modifier_affine(obj.seed, obj.problem);
                 point = A * x(:) + b;
             end
+        end
+    end
+
+    methods (Hidden)
+        function recordRun(obj)
+            % Let the functions answer the solver that is about to be called, and only through this object.
+            %
+            % The history and the budget belong to one object in one process. A solver that evaluates on
+            % the workers of a parallel pool (parfor, parfeval, an option such as UseParallel) works on
+            % copies of it, so that all or a part of its evaluations would be missing and the run would
+            % look much better than it is: such a copy refuses to evaluate. An object that a
+            % user builds can be copied and evaluated anywhere.
+            obj.serves_a_run = true;
+            obj.is_the_original = true;
         end
     end
 end
