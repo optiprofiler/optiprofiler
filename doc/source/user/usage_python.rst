@@ -198,6 +198,16 @@ A few things cost more:
   hold.
 - In a ``'custom'`` feature, your own functions add the calls that they make.
 
+OptiProfiler counts and records every call of the functions that it gives to a
+solver. A solver must therefore call them in the process in which it was called,
+and not in other processes: with ``multiprocessing`` or ``joblib``, an option such
+as ``workers=2`` in SciPy, or a child process that enforces a time limit. Such a
+call ends in an ``EvaluationElsewhereError``, and the run counts as failed;
+otherwise the missing evaluations would make the solver look much better than it
+is. To use several processors, let the benchmark solve several problems at once
+with ``n_jobs``. To limit the time of a solver, look at the clock in its own
+process, for example in a function of yours that calls ``fun``.
+
 .. _py_composing_features:
 
 Composing features

@@ -68,7 +68,7 @@ keep the legacy run-seed streams.
 import copy
 
 import numpy as np
-from .recording import initialize_recording_state, record_fun_and_maxcv
+from .recording import initialize_recording_state, record_fun_and_maxcv, recorded_query
 
 from .experiment import STRATEGY_COMPOSED
 # Keep the established module-level names for seed-policy readers.
@@ -920,6 +920,7 @@ class ComposedFeaturedProblem(FeaturedProblem):
         x = self._point(x, 'fun')
         return self._final.reference_fun(x), self._final.reference_maxcv(x)
 
+    @recorded_query
     def fun(self, x):
         if not _begin_featured_query(self, 'fun'):
             return self._last_fun
@@ -932,6 +933,7 @@ class ComposedFeaturedProblem(FeaturedProblem):
         record_fun_and_maxcv(self, f_true, self._final.reference_maxcv, x)
         return f
 
+    @recorded_query
     def cub(self, x, record_hist=True):
         if not _begin_featured_query(self, 'cub'):
             return self._last_cub
@@ -944,6 +946,7 @@ class ComposedFeaturedProblem(FeaturedProblem):
         self._root.end_query()
         return c
 
+    @recorded_query
     def ceq(self, x, record_hist=True):
         if not _begin_featured_query(self, 'ceq'):
             return self._last_ceq
