@@ -1683,6 +1683,8 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 end
             end
             n_problems_solved = size(results_plib.fun_histories, 1);
+            plot_profile_options = profile_options;
+            plot_profile_options.history_file_names = optiprofiler_internal.distinctHistoryFileNames(results_plib.problem_names);
             for i_problem = 1:n_problems_solved
                 problem_name = results_plib.problem_names{i_problem};
                 problem_type = results_plib.problem_types{i_problem};
@@ -1701,9 +1703,9 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 fun_history = fun_history(:, :, 1:own_length);
                 maxcv_history = maxcv_history(:, :, 1:own_length);
                 if isempty(eval_report)
-                    exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, profile_options, path_hist_plots_plib);
+                    exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, plot_profile_options, path_hist_plots_plib);
                 else
-                    [render_status,presentation] = exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, profile_options, path_hist_plots_plib);
+                    [render_status,presentation] = exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, plot_profile_options, path_hist_plots_plib);
                     eval_report.captureHistoryPresentation(presentation, results_plib.plib, problem_name, 'primary');
                     eval_report.recordRendering(render_status, struct('library', results_plib.plib, 'name', problem_name));
                 end
