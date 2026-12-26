@@ -269,10 +269,19 @@ class ProblemView(Problem):
 
 
 class RootView(ProblemView):
-    """The original problem seen as a view: both channels are its own callbacks."""
+    """
+    The original problem seen as a view: both channels are its own callbacks.
+
+    One query of the solver reads both channels, nearly always at the same
+    original point. The first value that the observed channel reads in a query
+    is kept until ``end_query``, and the reference channel takes it instead of
+    calling the function a second time. A mesh that observes another point is
+    recognized by the point itself.
+    """
 
     def __init__(self, problem):
         self._problem = problem
+        self._read = {}
         self._predecessor = None
         self._stage = None
         self._runtime = None
@@ -292,18 +301,37 @@ class RootView(ProblemView):
         self._reference = problem.reference
         self._reference_fallback_reason = getattr(problem, '_reference_fallback_reason', None)
 
+    def _observed(self, channel, x):
+        value = getattr(self._problem, channel)(x)
+        # A copy: the value features change the vectors that they receive in place.
+        self._read.setdefault(channel, (np.array(x), np.array(value) if channel != 'fun' else value))
+        return value
+
+    def _referenced(self, channel, x):
+        point, value = self._read.get(channel, (None, None))
+        return value if point is not None and np.array_equal(point, x) else getattr(self._problem, channel)(x)
+
+    def end_query(self):
+        """Forget the values read: the next query evaluates the functions again."""
+        self._read.clear()
+
     def observed_fun(self, x):
-        return self._problem.fun(x)
+        return self._observed('fun', x)
 
     def observed_cub(self, x):
-        return self._problem.cub(x)
+        return self._observed('cub', x)
 
     def observed_ceq(self, x):
-        return self._problem.ceq(x)
+        return self._observed('ceq', x)
 
-    reference_fun = observed_fun
-    reference_cub = observed_cub
-    reference_ceq = observed_ceq
+    def reference_fun(self, x):
+        return self._referenced('fun', x)
+
+    def reference_cub(self, x):
+        return self._referenced('cub', x)
+
+    def reference_ceq(self, x):
+        return self._referenced('ceq', x)
 
     def reference_violation_structural(self, x):
         return _structural_violation(self, x)
@@ -839,7 +867,7 @@ class ComposedFeaturedProblem(FeaturedProblem):
         self.execution_strategy = STRATEGY_COMPOSED
         self._contexts = tuple(StageContext({channel: stage_seed(self._seed, stage, channel) for channel in CHANNEL_TAGS})
                                for stage in feature.stages)
-        view = RootView(problem)
+        view = self._root = RootView(problem)
         views = []
         for stage, context in zip(feature.stages, self._contexts):
             view = build_view(view, stage, context, _StageRuntime(stage.name, stage.options))
@@ -896,29 +924,36 @@ class ComposedFeaturedProblem(FeaturedProblem):
         if not _begin_featured_query(self, 'fun'):
             return self._last_fun
         x = self._point(x, 'fun')
+        self._root.end_query()
         f = self._final.observed_fun(x)
         self._last_fun = f
-        record_fun_and_maxcv(self, self._final.reference_fun(x), self._final.reference_maxcv, x)
+        f_true = self._final.reference_fun(x)
+        self._root.end_query()
+        record_fun_and_maxcv(self, f_true, self._final.reference_maxcv, x)
         return f
 
     def cub(self, x, record_hist=True):
         if not _begin_featured_query(self, 'cub'):
             return self._last_cub
         x = self._point(x, 'cub')
+        self._root.end_query()
         c = self._final.observed_cub(x)
         self._last_cub = c
         if record_hist:
             self._cub_hist.append(self._final.reference_cub(x))
+        self._root.end_query()
         return c
 
     def ceq(self, x, record_hist=True):
         if not _begin_featured_query(self, 'ceq'):
             return self._last_ceq
         x = self._point(x, 'ceq')
+        self._root.end_query()
         c = self._final.observed_ceq(x)
         self._last_ceq = c
         if record_hist:
             self._ceq_hist.append(self._final.reference_ceq(x))
+        self._root.end_query()
         return c
 
     def _maxcv(self, x):

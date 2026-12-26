@@ -255,17 +255,15 @@ def _lost_reads_only(actual, expected, path):
 def assert_matches(actual, expected):
     """
     Compare scenarios with the fixture, which stays the record of the base
-    commit. Single-stage ``quantized`` has since lost the oracle reads that the
-    base commit discarded, so only its call sequences may be shorter;
-    ``test_quantized_reads.py`` pins them read by read.
+    commit. The features have since lost the oracle reads that the base commit
+    repeated or discarded, so only the call sequences may be shorter;
+    ``test_quantized_reads.py`` and ``test_single_evaluation.py`` pin them.
     """
     assert set(actual) == set(expected), 'scenarios: keys differ'
     calls = ('construction_calls', 'query_calls')
     for scenario in expected:
-        if '/quantized' not in scenario:
-            _assert_close(actual[scenario], expected[scenario], scenario)
-            continue
         for field in calls:
+            assert set(actual[scenario][field]) == set(expected[scenario][field]), f'{scenario}/{field}: keys differ'
             for channel, sequence in expected[scenario][field].items():
                 _lost_reads_only(actual[scenario][field][channel], sequence, f'{scenario}/{field}/{channel}')
         _assert_close({key: value for key, value in actual[scenario].items() if key not in calls},
