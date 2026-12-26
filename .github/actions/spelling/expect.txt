@@ -1,8 +1,12 @@
+aabc
+ABenchmark
 aborttoy
 AChange
 AComposition
 ACondition
 AConsistent
+AControl
+ACopy
 ACount
 adapterlib
 addinivalue
@@ -29,6 +33,7 @@ APin
 APositive
 AProblem
 AQuery
+ARandom
 arange
 ARedacted
 AReport
@@ -40,6 +45,7 @@ arity
 ARuntime
 ASGLU
 ASimilar
+ASingle
 ASmall
 astype
 ASymlink
@@ -88,6 +94,7 @@ configtoy
 conftest
 coordinatewise
 copybutton
+cpuacct
 CREDENTIALFREENAME
 CREDENTIALFREEURLS
 cumsum
@@ -144,8 +151,10 @@ externaltoy
 fallbacklib
 Fcn
 featureplan
+feb
 ferror
 feval
+ffed
 fignum
 figsize
 FILEIDENTITY
@@ -166,6 +175,7 @@ footbibliography
 fspath
 fstat
 fwrite
+FXSET
 geomspace
 getappdata
 getfilesystemencoding
@@ -212,6 +222,7 @@ ismissing
 isneginf
 isobject
 isposinf
+isprop
 isrow
 issubdtype
 isvarname
@@ -268,6 +279,7 @@ mojibake
 MPLBACKEND
 mtimes
 mtools
+MYP
 nanmax
 nanmerit
 nanmin
@@ -282,6 +294,7 @@ neighbourhoods
 newaxis
 newobj
 nextafter
+ninactive
 nincomplete
 ninfo
 NInitial
@@ -305,6 +318,7 @@ npool
 nproblem
 NScoring
 nsha
+nsizes
 NTFS
 nullspace
 numpydoc
@@ -353,6 +367,7 @@ reftoy
 regexpi
 regexptranslate
 reloadable
+remotecause
 reparent
 reparse
 reparsed
@@ -367,6 +382,7 @@ rmappdata
 rng
 roadmap
 rosen
+rosenbr
 rror
 rst
 savefig
