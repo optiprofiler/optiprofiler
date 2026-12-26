@@ -91,6 +91,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
     profile_options_log.solver_log_names = getSolverLogNames(profile_options.(ProfileOptionKey.SOLVER_NAMES.value), len_problem_names);
     % The number of problems that share the arrays of the histories (see checkHistoryMemory).
     profile_options_log.n_selected_problems = n_problems;
+    profile_options_log.history_file_names = optiprofiler_internal.distinctHistoryFileNames(problem_names);
     max_eval_factor = profile_options.(ProfileOptionKey.MAX_EVAL_FACTOR.value);
     tmp_results = cell(1, n_problems);
     load_failure_ids = cell(1, n_problems);
