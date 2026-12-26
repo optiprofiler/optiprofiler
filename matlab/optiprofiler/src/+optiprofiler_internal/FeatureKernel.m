@@ -504,7 +504,7 @@ classdef FeatureKernel < handle
             end
         end
 
-        function f = modifier_fun(obj, x, seed, problem, n_eval)
+        function [f, base] = modifier_fun(obj, x, seed, problem, n_eval)
             %{
             Modify the objective function value.
 
@@ -528,6 +528,10 @@ classdef FeatureKernel < handle
                 Modified objective function value.
             %}
 
+            % The second output is a cell with the value of the problem at x from which the
+            % observation is made, so that the histories need not compute it again. It is
+            % empty if the problem was not evaluated at x.
+            base = {};
             if strcmp(obj.name, FeatureName.QUANTIZED.value)
                 f = problem.fun(obj.snapped(x));
                 return;
@@ -538,6 +542,7 @@ classdef FeatureKernel < handle
             xCell = num2cell(x);
 
             f = problem.fun(x);
+            base = {f};
 
             switch obj.name
                 case FeatureName.CUSTOM.value
@@ -594,7 +599,7 @@ classdef FeatureKernel < handle
             end
         end
 
-        function cub_ = modifier_cub(obj, x, seed, problem, n_eval_cub)
+        function [cub_, base] = modifier_cub(obj, x, seed, problem, n_eval_cub)
             %{
             Modify the values of the nonlinear inequality constraints.
 
@@ -618,6 +623,10 @@ classdef FeatureKernel < handle
                 Modified values of the nonlinear inequality constraints.
             %}
 
+            % The second output is a cell with the value of the problem at x from which the
+            % observation is made, so that the histories need not compute it again. It is
+            % empty if the problem was not evaluated at x.
+            base = {};
             if strcmp(obj.name, FeatureName.QUANTIZED.value)
                 cub_ = problem.cub(obj.snapped(x));
                 return;
@@ -628,6 +637,7 @@ classdef FeatureKernel < handle
             xCell = num2cell(x);
 
             cub_ = problem.cub(x);
+            base = {cub_};
             % If cub_ is empty, return directly!
             if isempty(cub_)
                 return;
@@ -675,7 +685,7 @@ classdef FeatureKernel < handle
             end
         end
 
-        function ceq_ = modifier_ceq(obj, x, seed, problem, n_eval_ceq)
+        function [ceq_, base] = modifier_ceq(obj, x, seed, problem, n_eval_ceq)
             %{
             Modify the values of the nonlinear equality constraints.
 
@@ -699,6 +709,10 @@ classdef FeatureKernel < handle
                 Modified values of the nonlinear equality constraints.
             %}
 
+            % The second output is a cell with the value of the problem at x from which the
+            % observation is made, so that the histories need not compute it again. It is
+            % empty if the problem was not evaluated at x.
+            base = {};
             if strcmp(obj.name, FeatureName.QUANTIZED.value)
                 ceq_ = problem.ceq(obj.snapped(x));
                 return;
@@ -709,6 +723,7 @@ classdef FeatureKernel < handle
             xCell = num2cell(x);
 
             ceq_ = problem.ceq(x);
+            base = {ceq_};
             % If ceq_ is empty, return directly!
             if isempty(ceq_)
                 return;
