@@ -28,8 +28,13 @@ function exportHist(problem_name, problem_type, problem_dim, solver_names, solve
         F_title = strrep(profile_options.feature_stamp, '_', '\_');
         P_title = strrep(problem_name, '_', '\_');
         T_title = ['Solving ``', P_title, '" with ``', F_title, '" feature'];
+        interpreter = 'latex';
+        if needsPlainText(problem_name)
+            interpreter = 'none';
+            T_title = ['Solving "', char(problem_name), '" with "', char(profile_options.feature_stamp), '" feature'];
+        end
         title_fontsize = min(12, 1.2 * default_width / length(T_title));
-        title(T_summary, ['Solving ``', P_title, '" with ``', F_title, '" feature'], 'Interpreter', 'latex', 'FontSize', title_fontsize);
+        title(T_summary, T_title, 'Interpreter', interpreter, 'FontSize', title_fontsize);
         % Use gobjects to create arrays of handles and axes.
         t_summary = gobjects(2, 1);
         axs_summary = gobjects([2, 1, 1, n_cols]);
@@ -60,7 +65,7 @@ function exportHist(problem_name, problem_type, problem_dim, solver_names, solve
             pdf_hist_file_name = historyPdfFileName(problem_name);
         end
         pdf_summary = fullfile(path_hist_plots, pdf_hist_file_name);
-        processed_solver_names = cellfun(@escapeLatexText, solver_names, 'UniformOutput', false);
+        processed_solver_names = namesForFigure(solver_names);
 
         drawHist(fun_history, maxcv_history, merit_history, fun_inits, maxcv_inits, merit_inits, processed_solver_names, cell_axs_summary, false, problem_type, problem_dim, n_eval, profile_options, default_height);
         drawHist(fun_history, maxcv_history, merit_history, fun_inits, maxcv_inits, merit_inits, processed_solver_names, cell_axs_summary_cum, true, problem_type, problem_dim, n_eval, profile_options, default_height);
