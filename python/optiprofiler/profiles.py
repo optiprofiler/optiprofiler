@@ -32,7 +32,7 @@ from matplotlib.ticker import MaxNLocator, FuncFormatter
 
 from .opclasses import Feature, Problem, FeaturedProblem
 from .recording import is_refused_evaluation, recorded_run
-from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, worker_context, shorten_log_message, format_log_message, format_log_prefix, write_printed_log_messages
+from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, worker_context, shorten_log_message, unselected_names_message, format_log_message, format_log_prefix, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
 from .profile_utils import check_validity_problem_options, check_validity_profile_options, check_post_load_profile_options, default_n_jobs, get_default_problem_options, get_default_profile_options, compute_merit_values, create_stamp, merge_pdfs_with_pypdf, write_report, process_results, init_readme, add_to_readme, add_note_to_readme, compute_scores, _custom_problem_library_dir
 from .profile_utils import _mask_invalid_merits, _get_feature_name_from_stamp
@@ -754,8 +754,11 @@ def _benchmark(
         exclude any problem.
     problem_names : list of str, optional
         The names of the problems to be selected. It should
-        be a list of strs. Default is not to select any
-        problem by name but by the options above.
+        be a list of strs. The options above apply to these problems as
+        well (with the default ``ptype`` and ``maxdim``, for example, only
+        unconstrained problems of dimension 1 and 2 are kept); a warning
+        lists the names that select no problem. Default is not to select
+        any problem by name but by the options above.
     problem : Problem, optional
         A problem to be benchmarked. It should be an instance of the
         class Problem. If it is provided, we will only run the test on this
@@ -1330,6 +1333,8 @@ def _benchmark(
         # We will solve all the problems from all the problem libraries that user specified in the `problem_options`.
         # The number of problems that each library selects; an experiment without any is not kept.
         n_selected = []
+        # The names of the option `problem_names` that no library has offered so far.
+        names_left = list(dict.fromkeys(problem_options[ProblemOption.PROBLEM_NAMES]))
         plibs = problem_options[ProblemOption.PLIBS]
         results_plibs = []
         for i, plib in enumerate(plibs):
@@ -1359,7 +1364,8 @@ def _benchmark(
             is_plot_parallel = profile_options[ProfileOption.DRAW_HIST_PLOTS] == 'parallel'
 
             # Solve all the problems from the current problem library with the specified options and get the computation results.
-            results_plib = _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue, log_handlers=log_handlers, _selected=n_selected)
+            results_plib = _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue, log_handlers=log_handlers, _selected=n_selected,
+                                               _names_left=names_left, _is_last_library=i == len(plibs) - 1)
 
             # If there are no problems selected or solved, skip the rest of the code, and continue to the next library.
             if results_plib is None:
@@ -2244,7 +2250,7 @@ def _solver_score_vector(value, n_solvers):
                      f'i.e. a vector of length {n_solvers}; it returned shape {scores.shape}.')
 
 
-def _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, log_handlers=(), _selected=None):
+def _solve_all_problems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, log_handlers=(), _selected=None, _names_left=None, _is_last_library=False):
     """
     Solve all problems in plib satisfying problem_options using solvers in the solvers and stores the computing results.
     """
@@ -2290,11 +2296,19 @@ def _solve_all_problems(solvers, plib, feature, problem_options, profile_options
             # Take an intersection of problem_names and selected_problem_names.
             problem_names = [name for name in problem_names if name in selected_problem_names]
             problem_names = list(set(problem_names))
+            if _names_left is not None:
+                offered = set(selected_problem_names)
+                _names_left[:] = [name for name in _names_left if name not in offered]
         if exclude_list:
             problem_names = [name for name in problem_names if name not in exclude_list]
     except:
         pass
 
+    if _names_left and _is_last_library:
+        # Before the problems of the last library are solved: a misspelled name would otherwise
+        # show only as a number of problems that is too small. `silent` does not suppress it,
+        # because the results lack problems that the caller asked for.
+        logger.warning(unselected_names_message(_names_left, len(set(problem_options[ProblemOption.PROBLEM_NAMES]))))
     if _selected is not None:
         _selected.append(len(problem_names))
     if not problem_names:
