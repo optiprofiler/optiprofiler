@@ -33,7 +33,7 @@ from .opclasses import Feature, Problem, FeaturedProblem
 from .recording import is_refused_evaluation, recorded_run
 from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, worker_context, shorten_log_message, format_log_message, format_log_prefix, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
-from .profile_utils import check_validity_problem_options, check_validity_profile_options, check_post_load_profile_options, get_default_problem_options, get_default_profile_options, compute_merit_values, create_stamp, merge_pdfs_with_pypdf, write_report, process_results, init_readme, add_to_readme, add_note_to_readme, compute_scores, _custom_problem_library_dir
+from .profile_utils import check_validity_problem_options, check_validity_profile_options, check_post_load_profile_options, default_n_jobs, get_default_problem_options, get_default_profile_options, compute_merit_values, create_stamp, merge_pdfs_with_pypdf, write_report, process_results, init_readme, add_to_readme, add_note_to_readme, compute_scores, _custom_problem_library_dir
 from .profile_utils import _mask_invalid_merits, _get_feature_name_from_stamp
 from .plotting import draw_hist, set_profile_context, format_float_scientific_latex, draw_profiles, summary_legend_extra_width, latex_escape_text, format_profile_text
 
@@ -538,8 +538,9 @@ def _benchmark(
     n_jobs : int, optional
         The number of parallel jobs to run the test. Default is a
         conservative number of workers, chosen as about half of the
-        available workers (at least 2 when more than one worker is
-        available).
+        processors that the process may use (at least 2 when there is
+        more than one). On Linux, it is at most one for each 0.5 GB of
+        available memory. On Windows at most 61 workers are started.
     normalized_scores : bool, optional
         Whether to normalize the scores of the solvers by
         the maximum score of the solvers. Default is True.
@@ -1028,6 +1029,10 @@ def _benchmark(
     
     # Set default values for the unspecified options.
     problem_options = get_default_problem_options(problem_options)
+    if ProfileOption.N_JOBS not in profile_options and not is_load and 'problem' not in locals():
+        profile_options[ProfileOption.N_JOBS.value], reason = default_n_jobs()
+        if reason and not profile_options.get(ProfileOption.SILENT, False):
+            print_log_message('INFO', f'We set n_jobs to {profile_options[ProfileOption.N_JOBS]}, because {reason}.')
     profile_options = get_default_profile_options(solvers, feature, profile_options)
 
     # Initialize outputs.
@@ -2171,6 +2176,10 @@ def _solve_in_pool(n_jobs, log_queue, log_handlers, args):
     the log queue. The queue is marked, and the listener is then stopped within a
     bound (see ``_close_logging_resources``).
     """
+    if sys.platform == 'win32':
+        # Windows cannot wait for more than 63 objects at once. The pool waits for its workers and for two
+        # queues, and the default number of jobs exceeds this on a machine with more than 123 processors.
+        n_jobs = min(n_jobs, 61)
     known = set(multiprocessing.active_children())
     for handler in log_handlers:
         handler.acquire()
