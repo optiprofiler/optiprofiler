@@ -1,7 +1,7 @@
 function [fig_perf, fig_data, fig_log_ratio, curves, graphics_ok] = drawProfiles(work, problem_dimensions, solver_names, tolerance_latex, cell_axs_summary, is_summary, is_perf, is_data, is_log_ratio, profile_options, curves)
 %DRAWPROFILES draws the performance, data, and log-ratio profiles.
 
-    solver_names = cellfun(@escapeLatexText, solver_names, 'UniformOutput', false);
+    solver_names = namesForFigure(solver_names);
     n_solvers = size(work, 2);
 
     % Numerical curves are also the scoring input. Compute them independently

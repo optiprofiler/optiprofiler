@@ -30,7 +30,7 @@ function exportHist(problem_name, problem_type, problem_dim, solver_names, solve
             pdf_hist_file_name = historyPdfFileName(problem_name);
         end
         pdf_summary = fullfile(path_hist_plots, pdf_hist_file_name);
-        processed_solver_names = cellfun(@escapeLatexText, solver_names, 'UniformOutput', false);
+        processed_solver_names = namesForFigure(solver_names);
 
         raw_path = fullfile(path_hist_plots, 'raw');
         cummin_path = fullfile(path_hist_plots, 'cummin');
@@ -97,9 +97,14 @@ function exportHistoryFigure(pdf_file, mode, problem_name, problem_type, problem
     F_title = escapeLatexText(profile_options.(ProfileOptionKey.FEATURE_STAMP.value));
     P_title = escapeLatexText(problem_name);
     T_title = ['Solving ', latexQuoteText(P_title), ' with ', latexQuoteText(F_title), ' feature'];
+    interpreter = 'latex';
+    if needsPlainText(problem_name)
+        interpreter = 'none';
+        T_title = ['Solving "', char(problem_name), '" with "', char(profile_options.(ProfileOptionKey.FEATURE_STAMP.value)), '" feature'];
+    end
     title_fontsize = min(10, 1.2 * default_width / max(length(T_title), 1));
-    title_obj = title(T_summary, T_title, 'Interpreter', 'latex', 'FontSize', title_fontsize);
-    set(title_obj, 'Interpreter', 'latex');
+    title_obj = title(T_summary, T_title, 'Interpreter', interpreter, 'FontSize', title_fontsize);
+    set(title_obj, 'Interpreter', interpreter);
 
     t_summary = gobjects(n_rows, 1);
     axs_summary = gobjects(n_rows * n_cols, 1);
