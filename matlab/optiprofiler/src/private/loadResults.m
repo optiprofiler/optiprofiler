@@ -46,6 +46,16 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
     valid = all(isfinite(keys), 2);
     time_stamp_files = time_stamp_files(valid);
     keys = keys(valid, :);
+    % An experiment that is also reached through a symbolic link is one experiment: its real folder is
+    % the key, and the path without a link is preferred.
+    folders = {time_stamp_files.folder};
+    real_folders = cellfun(@realFolder, folders, 'UniformOutput', false);
+    [~, direct_first] = sort(~strcmp(real_folders, folders));
+    markers = fullfile(real_folders, {time_stamp_files.name});
+    [~, first] = unique(markers(direct_first), 'stable');
+    kept = sort(direct_first(first));
+    time_stamp_files = time_stamp_files(kept);
+    keys = keys(kept, :);
     if isempty(time_stamp_files)
         error("MATLAB:loadResults:NoTimeStamps", "No saved experiment matching '%s' was found in '%s'. The search is limited to 5 levels of subdirectories. The search location is the current working directory joined with benchmark_id; savepath only sets where new results are written.", load_value, search_path);
     end
@@ -312,6 +322,18 @@ function problem_options = backfill_numeric_option(problem_options, valid_plibs,
     end
     if ~isempty(values)
         problem_options.(key) = aggregate(values);
+    end
+end
+
+function folder = realFolder(folder)
+    % The folder without symbolic links. Without Java, the folder as it is given.
+
+    % The first use of Java in a session makes MATLAB turn off one of its own warnings.
+    warning_state = warning;
+    restore_warnings = onCleanup(@() warning(warning_state)); %#ok<NASGU>
+    try
+        folder = char(java.io.File(folder).getCanonicalPath());
+    catch
     end
 end
 
