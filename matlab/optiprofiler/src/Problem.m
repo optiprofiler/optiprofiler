@@ -166,6 +166,14 @@ classdef Problem < handle
 
     end
 
+    properties (Access = private)
+
+        % The numbers of the nonlinear constraints, each with the point at which it was
+        % measured. The callbacks are fixed at construction; x0 is not.
+        dimension_cache_ = struct('channel', {}, 'point', {}, 'value', {})
+
+    end
+
     methods
 
         % Initialize a PROBLEM.
@@ -432,21 +440,11 @@ classdef Problem < handle
         end
 
         function value = get.m_nonlinear_ub(obj)
-            try
-                cub = obj.cub_(obj.x0);
-                value = numel(cub);
-            catch ME
-                value = 0;
-            end
+            value = obj.constraintDimension('cub');
         end
 
         function value = get.m_nonlinear_eq(obj)
-            try
-                ceq = obj.ceq_(obj.x0);
-                value = numel(ceq);
-            catch ME
-                value = 0;
-            end
+            value = obj.constraintDimension('ceq');
         end
 
         function value = get.mlcon(obj)
@@ -987,6 +985,37 @@ classdef Problem < handle
                     obj.x0 = res;
                 catch
                 end
+            end
+        end
+    end
+
+    methods (Access = private)
+        function value = constraintDimension(obj, channel)
+            % The number of the nonlinear constraints at x0. It is measured once for each point: Problem
+            % checks the size of every value against it, and that must not cost another evaluation.
+            % It is 0 without constraints or if they cannot be evaluated; the latter is not remembered.
+            point = obj.x0;
+            k = find(strcmp({obj.dimension_cache_.channel}, channel), 1);
+            if ~isempty(k) && isequaln(obj.dimension_cache_(k).point, point)
+                value = obj.dimension_cache_(k).value;
+                return
+            end
+            try
+                if strcmp(channel, 'cub')
+                    constraints = obj.cub_(point);
+                else
+                    constraints = obj.ceq_(point);
+                end
+            catch
+                value = 0;
+                return
+            end
+            value = numel(constraints);
+            entry = struct('channel', channel, 'point', point, 'value', value);
+            if isempty(k)
+                obj.dimension_cache_(end + 1) = entry;
+            else
+                obj.dimension_cache_(k) = entry;
             end
         end
     end
