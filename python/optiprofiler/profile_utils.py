@@ -341,7 +341,7 @@ def check_validity_profile_options(solvers, profile_options):
             raise TypeError(f'Option {ProfileOption.BENCHMARK_ID} must be a string.')
         if len(profile_options[ProfileOption.BENCHMARK_ID]) == 0:
             raise ValueError(f'Option {ProfileOption.BENCHMARK_ID} cannot be an empty string.')
-        if not re.match(r'^[a-zA-Z0-9_.-]+$', profile_options[ProfileOption.BENCHMARK_ID]):
+        if not re.fullmatch(r'[a-zA-Z0-9_.-]+', profile_options[ProfileOption.BENCHMARK_ID]):
             raise ValueError(f"Option {ProfileOption.BENCHMARK_ID} should be a string satisfying the strict file name requirements (only containing letters, numbers, underscores, hyphens, and dots).")
 
     if ProfileOption.SOLVER_NAMES in profile_options:
@@ -376,7 +376,7 @@ def check_validity_profile_options(solvers, profile_options):
             raise TypeError(f'Option {ProfileOption.FEATURE_STAMP} must be a string.')
         if len(profile_options[ProfileOption.FEATURE_STAMP]) == 0:
             raise ValueError(f'Option {ProfileOption.FEATURE_STAMP} cannot be an empty string.')
-        if not re.match(r'^[a-zA-Z0-9_.-]+$', profile_options[ProfileOption.FEATURE_STAMP]):
+        if not re.fullmatch(r'[a-zA-Z0-9_.-]+', profile_options[ProfileOption.FEATURE_STAMP]):
             raise ValueError(f"Option {ProfileOption.FEATURE_STAMP} should be a string satisfying the strict file name requirements (only containing letters, numbers, underscores, hyphens, and dots).")
 
     if ProfileOption.ERRORBAR_TYPE in profile_options:
@@ -1409,15 +1409,20 @@ def add_to_readme(path_readme, filename, description):
         content_str = content_str[0].upper() + content_str[1:]
 
     try:
-        wrapped_filename = textwrap.wrap(filename, width=name_width)
         wrapped_desc = textwrap.wrap(content_str, width=desc_width)
 
-        if not wrapped_filename:
+        entry = ''
+        if len(filename) > name_width:
+            # A name that is longer than its column is not divided (a name copied from the
+            # table must be the name of the file): it takes a line of its own, and its type
+            # and description follow on the next line.
+            entry = filename + '\n'
             wrapped_filename = ['']
+        else:
+            wrapped_filename = [filename]
 
         n_lines = max(len(wrapped_filename), len(wrapped_desc))
 
-        entry = ''
         for i in range(n_lines):
             f_part = wrapped_filename[i] if i < len(wrapped_filename) else ''
             # Type only appears on the first line
