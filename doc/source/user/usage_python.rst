@@ -112,6 +112,25 @@ By default, ``n_jobs`` is set conservatively to about half of the available
 workers instead of all workers. For the most reproducible timing experiments,
 set ``n_jobs`` explicitly, for example ``n_jobs=1`` for sequential runs.
 
+.. _py_solver_evaluations:
+
+The evaluations of a solver
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Each evaluation that a solver asks for calls the objective function of the
+problem once. The history records the value from which the value for the solver
+was made; if your function returns a different value each time, for example
+because it runs a simulation, the history therefore holds what the solver saw.
+A few things cost more:
+
+- With ``'quantized'`` and ``ground_truth=False``, the solver and the history use
+  values at different points, so the function is called twice.
+- A nonlinear constraint function is called once when the solver asks for it, and
+  once more with each evaluation of the objective, to record the violation.
+  ``'unrelaxable_constraints'`` needs one more call to see whether the constraints
+  hold.
+- In a ``'custom'`` feature, your own functions add the calls that they make.
+
 .. _py_example3:
 
 Example 3: useful option **load**
