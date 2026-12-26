@@ -1,5 +1,5 @@
 import numpy as np
-from .recording import initialize_recording_state, record_fun_and_maxcv
+from .recording import initialize_recording_state, record_fun_and_maxcv, recorded_query
 from .validation import normalize_integer
 from scipy.linalg import qr
 import copyreg
@@ -19,6 +19,13 @@ from .feature_definitions import is_stochastic as _stage_is_stochastic
 from .feature_definitions import retains_reference as _stage_retains_reference
 from .experiment import STRATEGY_COMPOSED, select_execution_strategy
 from .legacy_compat import LegacyObject, historical_effective_options
+
+
+def _restore_marked_problem(cls, home):
+    """What another process gets of the problem of a run: nothing but the mark, by which it refuses to evaluate."""
+    instance = object.__new__(cls)
+    instance._home = home
+    return instance
 
 
 def _restore_featured_problem(cls, state=None):
@@ -3362,6 +3369,12 @@ class FeaturedProblem(Problem):
         ``pickle.loads`` return an object without any state, silently, and
         ``copy.deepcopy`` a copy whose callback kept a second, half-built one.
         """
+        if self.__dict__.get('_home') is not None:
+            # A solver sends its functions to another process, or copies them. The copy has to refuse
+            # every evaluation (see `recorded_run`), so it gets the mark only. The functions of the
+            # problem would be useless there, and a process that cannot import them, such as those
+            # of a custom library, would never answer the pool of the solver.
+            return _restore_marked_problem, (type(self), self._home)
         return _restore_featured_problem, (type(self),), self.__getstate__()
 
     def __setstate__(self, state):
@@ -3546,6 +3559,7 @@ class FeaturedProblem(Problem):
             raise ValueError(f'The argument `x` for method `{method}` in problem must have size {self.n}.')
         return x
 
+    @recorded_query
     def fun(self, x):
         """
         Evaluate the objective function.
@@ -3597,6 +3611,7 @@ class FeaturedProblem(Problem):
 
         return f
 
+    @recorded_query
     def cub(self, x, record_hist=True):
         """
         Evaluate the nonlinear constraints ``cub(x) <= 0``.
@@ -3651,6 +3666,7 @@ class FeaturedProblem(Problem):
 
         return c
 
+    @recorded_query
     def ceq(self, x, record_hist=True):
         """
         Evaluate the nonlinear constraints ``ceq(x) == 0``.
