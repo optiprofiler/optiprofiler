@@ -60,6 +60,8 @@ benchmark
 
 2. The log-ratio profiles are available only when there are exactly two solvers. For more information of performance and data profiles, see [1]_, [2]_, [5]_. For that of log-ratio profiles, see [4]_, [6]_.
 
+3. A solver must call ``fun``, ``cub`` and ``ceq`` in the process in which it was called, because every call is recorded. A call from a worker of a parallel pool (``parfor``, ``parfeval``, or an option such as ``UseParallel``) is refused, and the run counts as failed. Use the option ``n_jobs`` to use several processors.
+
 -------------------------------------------------------------------------
 
 *Options*:
