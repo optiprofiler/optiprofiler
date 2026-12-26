@@ -130,21 +130,22 @@ def test_cached_query_after_the_budget_reads_nothing():
 
 
 @pytest.mark.parametrize('ground_truth, truth_x', [(False, X), (True, SNAPPED_X)])
-def test_composed_view_keeps_one_read_per_channel(ground_truth, truth_x):
+def test_composed_view_reads_each_point_once(ground_truth, truth_x):
     oracle = Oracle()
     stage = {'name': 'quantized', 'options': {'mesh_size': MESH, 'mesh_type': 'absolute', 'ground_truth': ground_truth}}
     noise = {'name': 'noisy', 'options': {'noise_level': 0.0}}
     featured = FeaturedProblem(oracle.problem(), Feature([stage, noise]), 10, seed=1)
     oracle.clear()
     assert featured.fun([X]) == SNAPPED_X ** 2
-    # Each view reads its predecessor once: an observation and a reference.
-    assert oracle.calls['fun'] == [SNAPPED_X, truth_x]
+    # An observation and a reference; one read serves both if they are at the same point.
+    observed_and_truth = [SNAPPED_X] if ground_truth else [SNAPPED_X, X]
+    assert oracle.calls['fun'] == observed_and_truth
     assert oracle.calls['cub'] == [truth_x]
     assert oracle.calls['ceq'] == [truth_x]
     np.testing.assert_array_equal(featured.fun_hist, [truth_x ** 2])
     oracle.clear()
     featured.cub([X])
-    assert oracle.calls['cub'] == [SNAPPED_X, truth_x]
+    assert oracle.calls['cub'] == observed_and_truth
 
 
 def test_failed_snapped_point_is_observed_as_invalid_without_reading_elsewhere():

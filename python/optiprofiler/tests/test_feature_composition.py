@@ -162,11 +162,11 @@ class TestOrderedValueComposition:
         _, b = self.make('plain+noisy+plain+truncated+plain')
         assert a.fun(np.array([0.7])) == b.fun(np.array([0.7]))
 
-    def test_one_observed_and_one_reference_root_read_per_query(self):
+    def test_one_root_read_serves_the_observation_and_the_reference(self):
         counting, featured = self.make('noisy+truncated')
         featured.fun(np.array([0.7]))
         featured.fun(np.array([0.9]))
-        assert len(counting.calls['fun']) == 4
+        assert len(counting.calls['fun']) == 2
         assert featured.n_eval_fun == 2
 
     def test_budget_and_termination_do_not_depend_on_composition(self):

@@ -66,7 +66,7 @@ def counting_problem(counting, kind='n'):
 class TestQuantizedPointMap:
 
     @pytest.mark.parametrize('ground_truth', [False, True])
-    def test_one_observed_and_one_reference_read_per_query(self, ground_truth):
+    def test_one_read_for_each_point_of_a_query(self, ground_truth):
         counting = Counting()
         # A zero-level noise stage is an exact identity on values.
         featured = FeaturedProblem(counting_problem(counting), Feature('quantized+noisy', mesh_size=0.3,
@@ -74,9 +74,10 @@ class TestQuantizedPointMap:
         counting.reset()
         x = np.array([0.44, -1.31, 2.66])
         observed = featured.fun(x)
-        # One observed and one reference objective read; the scoring violation
-        # recorded with the history reads each constraint callback once.
-        assert counting.count('fun') == 2 and counting.count('cub') == 1 and counting.count('ceq') == 1
+        # One observed and one reference objective read, or one read for both at the
+        # same point; the scoring violation recorded with the history reads each
+        # constraint callback once.
+        assert counting.count('fun') == (1 if ground_truth else 2) and counting.count('cub') == 1 and counting.count('ceq') == 1
         assert observed == quadratic(snap(x, 0.3))
         expected_reference = quadratic(snap(x, 0.3)) if ground_truth else quadratic(x)
         assert featured.fun_hist[0] == expected_reference
@@ -130,13 +131,15 @@ class TestLongChains:
         counting.reset()
         x = np.array([0.44, -1.31, 2.66])
         featured.fun(x)
-        # Objective: one observed and one reference read; the recorded scoring
-        # violation reads each constraint callback once, whatever the length.
-        assert (counting.count('fun'), counting.count('cub'), counting.count('ceq')) == (2, 1, 1)
+        # Objective: one observed and one reference read, or one read for both at the
+        # same point; the recorded scoring violation reads each constraint callback
+        # once, whatever the length.
+        reads = 1 if ground_truth else 2
+        assert (counting.count('fun'), counting.count('cub'), counting.count('ceq')) == (reads, 1, 1)
         featured.cub(x)
-        assert (counting.count('fun'), counting.count('cub'), counting.count('ceq')) == (2, 3, 1)
+        assert (counting.count('fun'), counting.count('cub'), counting.count('ceq')) == (reads, 1 + reads, 1)
         featured.ceq(x)
-        assert (counting.count('fun'), counting.count('cub'), counting.count('ceq')) == (2, 3, 3)
+        assert (counting.count('fun'), counting.count('cub'), counting.count('ceq')) == (reads, 1 + reads, 1 + reads)
 
     def test_mixed_long_chain_runtime_is_linear(self):
         counting = Counting()
@@ -148,7 +151,8 @@ class TestLongChains:
         for _ in range(200):
             featured.fun(x)
         elapsed = time.perf_counter() - start
-        assert counting.count('fun') == 400
+        # Both channels read the objective at the snapped point, so one read serves them.
+        assert counting.count('fun') == 200
         # Generous bound: exponential work would take far longer than this.
         assert elapsed < 60.0
 
@@ -247,8 +251,8 @@ class TestCustomStage:
         featured.fun(X0)
         first, second = seen[0]
         assert first != second
-        # One read for the stream derivation, two probes, one reference read.
-        assert counting.count('fun') == 4
+        # One read for the stream derivation, which serves the reference too, and two probes.
+        assert counting.count('fun') == 3
         assert featured.n_eval_fun == 1
         assert featured.fun_hist[0] == quadratic(X0)
 

@@ -179,6 +179,25 @@ By default, ``n_jobs`` is set conservatively to about half of the available
 workers instead of all workers. For the most reproducible timing experiments,
 set ``n_jobs`` explicitly, for example ``n_jobs=1`` for sequential runs.
 
+.. _py_solver_evaluations:
+
+The evaluations of a solver
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Each evaluation that a solver asks for calls the objective function of the
+problem once. The history records the value from which the value for the solver
+was made; if your function returns a different value each time, for example
+because it runs a simulation, the history therefore holds what the solver saw.
+A few things cost more:
+
+- With ``'quantized'`` and ``ground_truth=False``, the solver and the history use
+  values at different points, so the function is called twice.
+- A nonlinear constraint function is called once when the solver asks for it, and
+  once more with each evaluation of the objective, to record the violation.
+  ``'unrelaxable_constraints'`` needs one more call to see whether the constraints
+  hold.
+- In a ``'custom'`` feature, your own functions add the calls that they make.
+
 .. _py_composing_features:
 
 Composing features
@@ -210,9 +229,10 @@ Order matters for features that move the query point as well. With
 is first snapped to the mesh by the last stage, then mapped through the linear
 transformation, and snapped again by the first stage before the original
 objective is evaluated. For this chain, an objective query reads the original
-objective once at ``snap(A @ snap(x))`` for the value the solver observes and
-once more for the scoring reference recorded in the history; each constraint
-channel behaves the same way. That count is a property of this chain of lazy
+objective once, at ``snap(A @ snap(x))``: the value the solver observes and the
+scoring reference recorded in the history are at the same point. With
+``ground_truth=False`` the reference is read at ``A @ x``, a second read; each
+constraint channel behaves the same way. That count is a property of this chain of lazy
 point maps and linear transport, not a general promise. The general rule is
 only that a composition performs no unused or exponentially repeated reads:
 each stage reads its predecessor exactly as its operation requires, so chains
