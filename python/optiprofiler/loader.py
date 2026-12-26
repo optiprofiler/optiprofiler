@@ -11,7 +11,7 @@ import uuid
 from typing import Dict, List, Any, Tuple, Optional, Union, Callable
 from enum import Enum
 from pathlib import Path
-from optiprofiler.utils import FeatureName, ProfileOption, FeatureOption, ProblemOption, ProblemError, print_log_message
+from optiprofiler.utils import FeatureName, ProfileOption, FeatureOption, ProblemOption, ProblemError, print_log_message, unselected_names_message
 
 
 def _parse_experiment_time_stamp(value):
@@ -608,6 +608,13 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
         results_plibs[i] = truncate_problems(results_plib, problem_options)
         if 'results_plib_plain' in results_plib:
             results_plibs[i]['results_plib_plain'] = truncate_problems(results_plib['results_plib_plain'], problem_options)
+    if ProblemOption.PROBLEM_NAMES.value in problem_options:
+        retained = {name for results_plib in results_plibs for name in results_plib['problem_names']}
+        excluded = set(problem_options.get(ProblemOption.EXCLUDELIST.value, []))
+        given = list(dict.fromkeys(problem_options[ProblemOption.PROBLEM_NAMES.value]))
+        names_left = [name for name in given if name not in retained and name not in excluded]
+        if names_left and retained:
+            print_log_message('WARNING', unselected_names_message(names_left, len(given), 'the loaded experiment has for'))
     # A library left without any selected problem is not part of the loaded selection; if none
     # is left, the empty selection is handled below. (As in 2.x.)
     results_plibs = [results_plib for results_plib in results_plibs if len(results_plib['problem_names']) > 0]
