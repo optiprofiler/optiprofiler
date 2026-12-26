@@ -1160,14 +1160,17 @@ def _benchmark(
         else:
             print_log_message('WARNING', many_solver_warning)
 
+    has_single_problem = 'problem' in locals()
+
     # Create a README.txt file to explain the content of the folder `path_stamp`.
     if not profile_options[ProfileOption.SCORE_ONLY]:
         path_readme_feature = path_stamp / 'README.txt'
         try:
             init_readme(path_readme_feature)
-            if path_hist_plots is not None:
+            if path_hist_plots is not None and not has_single_problem:
                 # The summary PDFs are inside this folder, one per problem library; no file
-                # of that kind is written beside it.
+                # of that kind is written beside it. (A run on one problem has no such folder:
+                # its history plots are moved beside this file and listed then.)
                 add_to_readme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder. For each problem library, LIBRARY_history_plots_summary.pdf in this folder is the summary PDF of its combined history plots.')
             add_to_readme(path_readme_feature, 'test_log', 'Folder, containing log files and other useful experimental data.')
         except Exception as exc:
@@ -1239,8 +1242,12 @@ def _benchmark(
         if not profile_options[ProfileOption.SCORE_ONLY]:
             # We move the history plots to the feature directory.
             try:
-                for file in path_hist_plots.iterdir():
+                for file in sorted(path_hist_plots.iterdir()):
                     shutil.move(file, path_stamp / file.name)
+                    add_to_readme(path_readme_feature, file.name, {
+                        'raw': 'Folder, containing the history plot without the cumulative minimum.',
+                        'cummin': 'Folder, containing the history plot of the cumulative minimum.',
+                    }.get(file.name, f"File, the history plot of the problem '{problem.name}'."))
                 shutil.rmtree(path_hist_plots)
                 if not profile_options[ProfileOption.SILENT]:
                     logger.info(f'Detailed results stored in: {path_stamp}')
