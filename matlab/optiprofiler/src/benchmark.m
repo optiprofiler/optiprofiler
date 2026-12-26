@@ -1257,6 +1257,8 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
                 end
             end
             n_problems_solved = size(results_plib.fun_histories, 1);
+            plot_profile_options = profile_options;
+            plot_profile_options.history_file_names = distinctHistoryFileNames(results_plib.problem_names);
             for i_problem = 1:n_problems_solved
                 problem_name = results_plib.problem_names{i_problem};
                 problem_type = results_plib.problem_types{i_problem};
@@ -1275,7 +1277,7 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
                 own_length = ownHistoryLength(size(fun_history, 3), results_plib.max_eval_factor, problem_dim, n_eval);
                 fun_history = fun_history(:, :, 1:own_length);
                 maxcv_history = maxcv_history(:, :, 1:own_length);
-                exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, profile_options, path_hist_plots_plib);
+                exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, plot_profile_options, path_hist_plots_plib);
             end
 
             if ~profile_options.(ProfileOptionKey.SILENT.value)

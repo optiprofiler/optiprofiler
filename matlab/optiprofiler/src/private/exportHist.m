@@ -23,7 +23,12 @@ function exportHist(problem_name, problem_type, problem_dim, solver_names, solve
         [~, default_width, default_height] = profileFigurePosition();
         summary_profile_width = default_width + summaryLegendExtraWidth(numel(solver_names), default_width, solver_names);
 
-        pdf_hist_file_name = [regexprep(regexprep(regexprep(strrep(problem_name,' ','_'),'[^a-zA-Z0-9\-_]',''),'[-_]+','_'),'^[-_]+',''), '.pdf'];
+        if isfield(profile_options, 'history_file_names') && isKey(profile_options.history_file_names, char(problem_name))
+            % Another problem of the library would have the same file name.
+            pdf_hist_file_name = profile_options.history_file_names(char(problem_name));
+        else
+            pdf_hist_file_name = historyPdfFileName(problem_name);
+        end
         pdf_summary = fullfile(path_hist_plots, pdf_hist_file_name);
         processed_solver_names = cellfun(@escapeLatexText, solver_names, 'UniformOutput', false);
 
