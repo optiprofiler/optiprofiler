@@ -166,6 +166,14 @@ classdef Problem < handle
 
     end
 
+    properties (Access = private)
+
+        % The numbers of the nonlinear constraints, each with the point at which it was
+        % measured. The callbacks are fixed at construction; x0 is not.
+        dimension_cache_ = struct('channel', {}, 'point', {}, 'value', {})
+
+    end
+
     methods
 
         % Initialize a PROBLEM.
@@ -432,25 +440,11 @@ classdef Problem < handle
         end
 
         function value = get.m_nonlinear_ub(obj)
-            % Absence or a successfully empty result means no constraints.
-            % A failed probe must propagate, not silently classify the problem
-            % as unconstrained. Do not cache: x0 and callbacks can be changed.
-            if isempty(obj.cub_)
-                value = 0;
-            else
-                cub = obj.cub_(obj.constraintProbePoint());
-                value = numel(cub);
-            end
+            value = obj.constraintDimension('cub');
         end
 
         function value = get.m_nonlinear_eq(obj)
-            % Match the inequality count policy, including empty callbacks.
-            if isempty(obj.ceq_)
-                value = 0;
-            else
-                ceq = obj.ceq_(obj.constraintProbePoint());
-                value = numel(ceq);
-            end
+            value = obj.constraintDimension('ceq');
         end
 
         function value = get.mlcon(obj)
@@ -996,6 +990,35 @@ classdef Problem < handle
     end
 
     methods (Access = protected)
+        function value = constraintDimension(obj, channel)
+            % The number of the nonlinear constraints at the current probe point (x0). It is measured
+            % once for each point: Problem checks the size of every value against it, and that must not
+            % cost another evaluation. Absence or a successfully empty result means no
+            % constraints. A failed probe must propagate, not silently classify the problem as
+            % unconstrained, and is not remembered.
+            if strcmp(channel, 'cub')
+                callback = obj.cub_;
+            else
+                callback = obj.ceq_;
+            end
+            if isempty(callback)
+                value = 0;
+                return
+            end
+            point = obj.constraintProbePoint();
+            k = find(strcmp({obj.dimension_cache_.channel}, channel), 1);
+            if ~isempty(k) && isequaln(obj.dimension_cache_(k).point, point)
+                value = obj.dimension_cache_(k).value;
+                return
+            end
+            value = numel(callback(point));
+            entry = struct('channel', channel, 'point', point, 'value', value);
+            if isempty(k)
+                obj.dimension_cache_(end + 1) = entry;
+            else
+                obj.dimension_cache_(k) = entry;
+            end
+        end
         function x = constraintProbePoint(obj)
             % Dependent dimensions remain live when x0/callbacks are changed.
             x = obj.x0;

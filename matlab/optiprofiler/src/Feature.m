@@ -899,7 +899,7 @@ classdef Feature < handle
             end
         end
 
-        function f = modifier_fun(obj, x, seed, problem, n_eval)
+        function [f, base] = modifier_fun(obj, x, seed, problem, n_eval)
             %{
             Modify the objective function value.
 
@@ -921,13 +921,28 @@ classdef Feature < handle
             -------
             f : double
                 Modified objective function value.
+            base : cell
+                The value of the problem at x from which the observation is made, so that the
+                histories need not compute it again. It is empty if the problem was not
+                evaluated at x (the feature 'quantized' evaluates it at another point).
             %}
 
             % Convert x into a cell array. We will later use it to generate 
             % random streams so that randomness of each point is independent.
             xCell = num2cell(x);
 
+            base = {};
+            if strcmp(obj.name, FeatureName.QUANTIZED.value)
+                mesh_size = obj.options.(FeatureOptionKey.MESH_SIZE.value);
+                if strcmp(obj.options.(FeatureOptionKey.MESH_TYPE.value), 'relative')
+                    mesh_size = mesh_size .* max(1, abs(x));
+                end
+                x = mesh_size .* round(x ./ mesh_size);  % round(x) rounds x to the closest integer.
+                f = problem.fun(x);
+                return;
+            end
             f = problem.fun(x);
+            base = {f};
 
             switch obj.name
                 case FeatureName.CUSTOM.value
@@ -979,19 +994,12 @@ classdef Feature < handle
                     elseif obj.options.(FeatureOptionKey.UNRELAXABLE_NONLINEAR_CONSTRAINTS.value) && maxcv_nonlinear > 0
                         f = Inf;
                     end
-                case FeatureName.QUANTIZED.value
-                    mesh_size = obj.options.(FeatureOptionKey.MESH_SIZE.value);
-                    if strcmp(obj.options.(FeatureOptionKey.MESH_TYPE.value), 'relative')
-                        mesh_size = mesh_size .* max(1, abs(x));
-                    end
-                    x = mesh_size .* round(x ./ mesh_size);  % round(x) rounds x to the closest integer.
-                    f = problem.fun(x);
                 otherwise
                     % Do nothing
             end
         end
 
-        function cub_ = modifier_cub(obj, x, seed, problem, n_eval_cub)
+        function [cub_, base] = modifier_cub(obj, x, seed, problem, n_eval_cub)
             %{
             Modify the values of the nonlinear inequality constraints.
 
@@ -1013,13 +1021,28 @@ classdef Feature < handle
             -------
             cub_ : double, size (m_nonlinear_ub,)
                 Modified values of the nonlinear inequality constraints.
+            base : cell
+                The value of the problem at x from which the observation is made, so that the
+                histories need not compute it again. It is empty if the problem was not
+                evaluated at x (the feature 'quantized' evaluates it at another point).
             %}
             
             % Convert x into a cell array. We will later use it to generate 
             % random streams so that randomness of each point is independent.
             xCell = num2cell(x);
 
+            base = {};
+            if strcmp(obj.name, FeatureName.QUANTIZED.value)
+                mesh_size = obj.options.(FeatureOptionKey.MESH_SIZE.value);
+                if strcmp(obj.options.(FeatureOptionKey.MESH_TYPE.value), 'relative')
+                    mesh_size = mesh_size .* max(1, abs(x));
+                end
+                x = mesh_size .* round(x ./ mesh_size);
+                cub_ = problem.cub(x);
+                return;
+            end
             cub_ = problem.cub(x);
+            base = {cub_};
             % If cub_ is empty, return directly!
             if isempty(cub_)
                 return;
@@ -1062,20 +1085,12 @@ classdef Feature < handle
                     cub_(cub_ <= 0) = 0;
                     % Preserve NaN: an undefined oracle is not a known violation.
                     cub_(cub_ > 0) = 1;
-                case FeatureName.QUANTIZED.value
-                    % Similar to the case in the modifier_fun method.
-                    mesh_size = obj.options.(FeatureOptionKey.MESH_SIZE.value);
-                    if strcmp(obj.options.(FeatureOptionKey.MESH_TYPE.value), 'relative')
-                        mesh_size = mesh_size .* max(1, abs(x));
-                    end
-                    x = mesh_size .* round(x ./ mesh_size);
-                    cub_ = problem.cub(x);
                 otherwise
                     % Do nothing
             end
         end
 
-        function ceq_ = modifier_ceq(obj, x, seed, problem, n_eval_ceq)
+        function [ceq_, base] = modifier_ceq(obj, x, seed, problem, n_eval_ceq)
             %{
             Modify the values of the nonlinear equality constraints.
 
@@ -1097,13 +1112,28 @@ classdef Feature < handle
             -------
             ceq_ : double, size (m_nonlinear_eq,)
                 Modified values of the nonlinear equality constraints.
+            base : cell
+                The value of the problem at x from which the observation is made, so that the
+                histories need not compute it again. It is empty if the problem was not
+                evaluated at x (the feature 'quantized' evaluates it at another point).
             %}
 
             % Convert x into a cell array. We will later use it to generate
             % random streams so that randomness of each point is independent.
             xCell = num2cell(x);
 
+            base = {};
+            if strcmp(obj.name, FeatureName.QUANTIZED.value)
+                mesh_size = obj.options.(FeatureOptionKey.MESH_SIZE.value);
+                if strcmp(obj.options.(FeatureOptionKey.MESH_TYPE.value), 'relative')
+                    mesh_size = mesh_size .* max(1, abs(x));
+                end
+                x = mesh_size .* round(x ./ mesh_size);
+                ceq_ = problem.ceq(x);
+                return;
+            end
             ceq_ = problem.ceq(x);
+            base = {ceq_};
             % If ceq_ is empty, return directly!
             if isempty(ceq_)
                 return;
@@ -1146,14 +1176,6 @@ classdef Feature < handle
                     ceq_(abs(ceq_) <= 1e-6) = 0;
                     % Preserve NaN, matching Python and the raw truth channel.
                     ceq_(abs(ceq_) > 1e-6) = 1;
-                case FeatureName.QUANTIZED.value
-                    % Similar to the case in the modifier_fun method.
-                    mesh_size = obj.options.(FeatureOptionKey.MESH_SIZE.value);
-                    if strcmp(obj.options.(FeatureOptionKey.MESH_TYPE.value), 'relative')
-                        mesh_size = mesh_size .* max(1, abs(x));
-                    end
-                    x = mesh_size .* round(x ./ mesh_size);
-                    ceq_ = problem.ceq(x);
                 otherwise
                     % Do nothing
             end
