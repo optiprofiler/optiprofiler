@@ -422,8 +422,8 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         linear transformation in the 'linearly_transformed' feature. More
 %         specifically, the condition number of the linear transformation will
 %         be 2 ^ sqrt(condition_factor * n / 2) for dimension n >= 2.
-%         In dimension 1 it is 1. Default is 0. This describes the existing
-%         transformation; it does not change its matrix or random stream.
+%         In dimension 1 it is 1, and the variable is multiplied by
+%         2 ^ sqrt(condition_factor / 8). Default is 0.
 %       - nan_rate: the probability that the evaluation of the objective
 %         function will return NaN in the 'random_nan' feature. Default is
 %         0.05.

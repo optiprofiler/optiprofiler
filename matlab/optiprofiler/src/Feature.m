@@ -92,7 +92,8 @@ classdef Feature < handle
 %     'rotated' controls random rotation (default true). 'condition_factor'
 %     is a finite, nonnegative scalar (default 0); the existing
 %     transformation has condition number
-%     2 ^ sqrt(condition_factor * n / 2) for dimension n >= 2, and 1 for n = 1.
+%     2 ^ sqrt(condition_factor * n / 2) for dimension n >= 2. For n = 1 it is
+%     1, and the variable is multiplied by 2 ^ sqrt(condition_factor / 8).
 %   - 'random_nan': replace observed objective and nonlinear-constraint values
 %     by NaN with probability 'nan_rate', a finite value in [0, 1] (default
 %     0.05). These NaN observations are the feature's output; a NaN option
