@@ -159,6 +159,11 @@ def _close_logging_resources(resources, aborting=False):
             log_queue.join_thread()
         except Exception as exc:
             cleanup_errors.append(exc)
+    if listener is not None and hasattr(listener, '_root_logging_state'):
+        handlers, level = listener._root_logging_state
+        root_logger = logging.getLogger()
+        root_logger.handlers[:] = handlers
+        root_logger.setLevel(level)
     if listener_abandoned:
         warnings.warn(
             f'The benchmark log listener did not stop within {_ABORT_LISTENER_TIMEOUT:g} seconds after '
@@ -1263,8 +1268,10 @@ def _benchmark(
             solver_merit_mins = np.nanmin(merit_history, axis=2)  # (n_solvers, n_runs)
             solver_scores_runs = np.zeros((local_n_solvers, local_n_runs))
             for i_run in range(local_n_runs):
-                denom = max(merit_init[i_run] - merit_mins[i_run], np.finfo(float).eps)
-                solver_scores_runs[:, i_run] = (merit_init[i_run] - solver_merit_mins[:, i_run]) / denom
+                # An infinite start cannot be scored: the result is NaN, without a warning of NumPy.
+                with np.errstate(invalid='ignore'):
+                    denom = max(merit_init[i_run] - merit_mins[i_run], np.finfo(float).eps)
+                    solver_scores_runs[:, i_run] = (merit_init[i_run] - solver_merit_mins[:, i_run]) / denom
                 solver_scores_runs[:, i_run] = np.maximum(solver_scores_runs[:, i_run], 0)
             solver_scores = np.mean(solver_scores_runs, axis=1)
         else:
@@ -2674,7 +2681,12 @@ def _solve_one_problem(solvers, problem, feature, problem_name, len_problem_name
 
             # Construct the featured problem.
             real_seed = (23333 * profile_options[ProfileOption.SEED] + 211 * i_run) % (2**32)
-            featured_problem = FeaturedProblem(problem, feature, max_eval, real_seed)
+            # The start is evaluated here. As during the run of the solver, the warnings of the
+            # functions of the problem (an overflow in NumPy, for example) are not shown: they
+            # would reach the standard error stream, even with `silent`.
+            with warnings.catch_warnings():
+                warnings.filterwarnings('ignore')
+                featured_problem = FeaturedProblem(problem, feature, max_eval, real_seed)
 
             # Save the problem information.
             problem_type = featured_problem.ptype

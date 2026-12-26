@@ -349,6 +349,26 @@ def worker_context():
     return mp.get_context()
 
 
+class _ForeignRecordFilter(logging.Filter):
+    """
+    Keep the records of this package, and those of others from a given level on.
+
+    The benchmark logs through the root logger and lowers its level to INFO for its own
+    messages. Without this filter the INFO records of every other library appear between
+    them (or alone, with ``silent=True``): of a solver that reports its iterations through
+    `logging`, or of the font subsetting of Matplotlib, thousands of lines for each run
+    with ``pdf.fonttype`` 42.
+    """
+
+    def __init__(self, level=logging.WARNING):
+        super().__init__()
+        self._foreign_level = level
+
+    def filter(self, record):
+        # The adapters of the problem libraries are named optiprofiler_NAME or _optiprofiler_NAME.
+        return record.name.lstrip('_').startswith('optiprofiler') or record.levelno >= self._foreign_level
+
+
 def setup_main_process_logging(log_file=None, level=logging.INFO):
     """
     Set up logging for the main process.
@@ -372,8 +392,7 @@ def setup_main_process_logging(log_file=None, level=logging.INFO):
     log_queue = worker_context().Queue(-1)
 
     root = logging.getLogger()
-    root.handlers[:] = []
-    root.setLevel(level)
+    original_handlers, original_level = list(root.handlers), root.level
 
     fmt = WrappedLogFormatter(line_width=DEFAULT_LOG_LINE_WIDTH, error_max_length=180)
     console = logging.StreamHandler(sys.stdout)
@@ -387,8 +406,13 @@ def setup_main_process_logging(log_file=None, level=logging.INFO):
     listener = QueueListener(log_queue, *handlers, respect_handler_level=True)
     listener.start()
 
+    listener._root_logging_state = (original_handlers, original_level)
     qh = QueueHandler(log_queue)
-    root.addHandler(qh)
+    # The records that the caller would see without the benchmark: those from the level of
+    # the root logger on, which is WARNING unless the caller has changed it.
+    qh.addFilter(_ForeignRecordFilter(original_level or logging.WARNING))
+    root.handlers[:] = [qh]
+    root.setLevel(level)
 
     return log_queue, listener
 
@@ -411,6 +435,7 @@ def setup_worker_logging(log_queue, level=logging.INFO):
     root.handlers[:] = []
     root.setLevel(level)
     qh = QueueHandler(log_queue)
+    qh.addFilter(_ForeignRecordFilter())
     root.addHandler(qh)
 
 
