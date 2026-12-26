@@ -315,7 +315,7 @@ Options in this part are used to select problems for benchmarking. First select 
 
   - **excludelist**: the list of problems to be excluded. Default is not to exclude any problem.
 
-  - **problem_names**: the names of the problems to be selected. It should be a cell array of strings or chars. Default is not to select any problem by name but by the options above.
+  - **problem_names**: the names of the problems to be selected. It should be a cell array of strings or chars. The options above apply to these problems as well (with the default ``ptype`` and ``maxdim``, for example, only unconstrained problems of dimension 1 and 2 are kept); a warning lists the names that select no problem. Default is not to select any problem by name but by the options above.
 
 You may also pass an instance of the class Problem by the option
 
