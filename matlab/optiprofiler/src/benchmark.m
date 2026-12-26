@@ -1280,6 +1280,9 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
     max_tol_order = profile_options.(ProfileOptionKey.MAX_TOL_ORDER.value);
     tolerances = 10.^(-1:-1:-max_tol_order);
 
+    % The caller's own state of the warnings comes back, also after an error; never switch all of them on.
+    warning_state = warning;
+    warning_cleanup = onCleanup(@() warning(warning_state));
     warning('off');
     n_rows = 0;
     is_perf = profile_options.(ProfileOptionKey.SUMMARIZE_PERFORMANCE_PROFILES.value);
@@ -1879,7 +1882,7 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
             end
         end
     end
-    warning('on');
+    clear warning_cleanup;
 
     % Close the figures.
     if n_rows > 0

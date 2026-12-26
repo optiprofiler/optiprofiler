@@ -53,6 +53,8 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
     path_experiment = fileparts(path_data);
 
     % Load data from the 'data_for_loading.mat' file in the path_data directory.
+    warning_state = warning;
+    warning_cleanup = onCleanup(@() warning(warning_state));
     warning('off');
     % Progress information follows `silent`, as in a benchmark run; warnings do not.
     silent = isfield(profile_options, ProfileOptionKey.SILENT.value) && profile_options.(ProfileOptionKey.SILENT.value);
@@ -60,7 +62,7 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
         printOptiProfilerMessage('INFO', sprintf("Loading data from the directory '%s'...", path_data));
     end
     load(fullfile(path_data, 'data_for_loading.mat'), 'results_plibs');
-    warning('on');
+    clear warning_cleanup;
     if ~exist('results_plibs', 'var')
         error("MATLAB:loadResults:NoResultsPlibsDataMatFile", "Failed to load the variable 'results_plibs' from the 'data_for_loading.mat' file in the directory '%s'.", path_data);
     end

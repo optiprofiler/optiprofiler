@@ -101,6 +101,10 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
             % punished there. Falling back to x0 is the most basic choice
             % that is solver-independent.
             x = featured_problem.x0;
+            % Solver callbacks may change warning settings or throw. A caller's
+            % disabled warnings must not become enabled after a benchmark.
+            warning_state = warning;
+            warning_cleanup = onCleanup(@() warning(warning_state));
             warning('off', 'all');
             % Record the START timestamp as a POSIX second (double).
             % We deliberately avoid tic/toc here because the
@@ -251,7 +255,7 @@ function result = solveOneProblem(solvers, problem, feature, problem_name, len_p
                 % Clear the solution.
                 clear x;
             end
-            warning('on', 'all');
+            clear warning_cleanup;
             n_eval(i_solver, i_run) = featured_problem.n_eval_fun;
             fun_history(i_solver, i_run, 1:n_eval(i_solver, i_run)) = featured_problem.fun_hist(1:n_eval(i_solver, i_run));
             maxcv_history(i_solver, i_run, 1:n_eval(i_solver, i_run)) = featured_problem.maxcv_hist(1:n_eval(i_solver, i_run));

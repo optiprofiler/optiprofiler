@@ -13,6 +13,8 @@ function exportHist(problem_name, problem_type, problem_dim, solver_names, solve
         end
 
         % Create the figure for the summary.
+        warning_state = warning;
+        warning_cleanup = onCleanup(@() warning(warning_state));
         warning('off');
         if strcmp(problem_type, 'u')
             n_cols = 1;
@@ -59,7 +61,7 @@ function exportHist(problem_name, problem_type, problem_dim, solver_names, solve
         drawHist(fun_history, maxcv_history, merit_history, fun_inits, maxcv_inits, merit_inits, processed_solver_names, cell_axs_summary_cum, true, problem_type, problem_dim, n_eval, profile_options, default_height);
 
         exportgraphics(fig_summary, pdf_summary, 'ContentType', 'vector');
-        warning('on');
+        clear warning_cleanup;
         close(fig_summary);
     catch Exception
         if ~profile_options.(ProfileOptionKey.SILENT.value)
