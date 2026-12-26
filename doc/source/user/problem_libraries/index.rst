@@ -31,3 +31,4 @@ independently managed source, runtimes, or user data.
     matlab
     matlab_providers
     custom_matlab
+    s2mpj

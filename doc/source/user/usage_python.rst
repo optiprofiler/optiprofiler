@@ -162,6 +162,9 @@ accept the bound-constrained signature ``solver(fun, x0, xl, xu)``.
     its whole budget takes 16 to 25 hours. Exclude them from selections with ``maxdim`` 66 or more unless you mean to
     wait for them.
 
+    A few problems of S2MPJ with constraints are not the CUTEst problems of the same names; see
+    :ref:`s2mpj_differences`.
+
 For the deterministic noisy variant from Moré and Wild's benchmarking model,
 set ``noise_mode='deterministic'``. If ``n_runs`` is not provided, OptiProfiler
 uses one run for this deterministic feature unless ``solver_isrand`` marks at

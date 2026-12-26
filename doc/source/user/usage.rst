@@ -119,7 +119,8 @@ values without noise. Each problem is solved ``n_runs`` times with different noi
 (``solver1_solver2_fminsearch_u_2_5_noisy_0.001_mixed_gaussian_<timestamp>``), and files as in
 :ref:`Example 1 <example1>`. More details on the options can be found in the :ref:`benchmark <matbenchmark>`
 function documentation. Start each experiment from a new ``options`` struct, as here: a field left over from an
-earlier call is still an option of the next one.
+earlier call is still an option of the next one. A few problems of S2MPJ with constraints are not the CUTEst
+problems of the same names; see :ref:`s2mpj_differences`.
 
 For the deterministic noisy variant from Moré and Wild's benchmarking model,
 set ``options.noise_mode = 'deterministic'``. If ``options.n_runs`` is not
