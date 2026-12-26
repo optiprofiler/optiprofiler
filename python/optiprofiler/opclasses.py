@@ -648,7 +648,13 @@ class _StageRuntime:
             # so cond(A) is 2**sqrt(condition_factor * n / 2) for n >= 2.
             # Orthogonal rotation does not change the singular values; n=1 has cond(A)=1.
             log_condition_number = np.sqrt(self._options[FeatureOption.CONDITION_FACTOR] * problem.n / 2)
-            power = np.linspace(-log_condition_number/2, log_condition_number/2, problem.n)
+            if problem.n == 1:
+                # There is no conditioning to set, but the variable is scaled: by definition with the
+                # largest factor of the range, 2**sqrt(condition_factor / 8), as MATLAB has always done.
+                # (One point of linspace is the first end in NumPy and the last end in MATLAB.)
+                power = np.array([log_condition_number/2])
+            else:
+                power = np.linspace(-log_condition_number/2, log_condition_number/2, problem.n)
             with np.errstate(over='ignore', invalid='ignore'):
                 A = np.diag(2**power) @ q.T
                 inv = q @ np.diag(2**(-power))
@@ -1401,7 +1407,9 @@ class Feature:
         Finite real scalar in [0, 1] for the 'random_nan' feature.
     rotated, condition_factor : optional
         Options of 'linearly_transformed'; ``condition_factor`` is a finite,
-        nonnegative real scalar.
+        nonnegative real scalar. The condition number of the transformation is
+        ``2**sqrt(condition_factor * n / 2)`` for dimension n >= 2; for n = 1
+        the variable is multiplied by ``2**sqrt(condition_factor / 8)``.
     unrelaxable_bounds, unrelaxable_linear_constraints, unrelaxable_nonlinear_constraints : bool, optional
         Options of the 'unrelaxable_constraints' feature.
     mesh_size, mesh_type, ground_truth : optional

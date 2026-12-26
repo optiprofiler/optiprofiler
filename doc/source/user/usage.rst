@@ -351,6 +351,9 @@ options ``perturbation_level``, ``noise_level``, ``condition_factor``,
 ``mesh_size``, ``nan_rate`` and ``significant_digits`` must be finite real
 scalars within their documented bounds; MATLAB stores them as double, and an
 integer-class value must be exactly representable as double.
+``condition_factor`` gives ``linearly_transformed`` the condition number
+``2^sqrt(condition_factor*n/2)``; a problem of one variable has no conditioning,
+and its variable is multiplied by ``2^sqrt(condition_factor/8)``.
 ``perturbation_level`` is a nonnegative scalar: MATLAB has no coordinatewise
 vector amplitudes. Logical options accept ``true``/``false`` or numeric 0/1 and
 are stored as logical. Text choices such as ``mesh_type`` are lowercase and
