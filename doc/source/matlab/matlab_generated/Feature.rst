@@ -107,7 +107,7 @@ The optional input **options** should be a struct which can contain the followin
 
   - **rotated**: whether to use a random or given rotation matrix to rotate the coordinates of a problem in the ``'linearly_transformed'`` feature. Default is ``true``.
 
-  - **condition_factor**: the scaling factor of the condition number of the linear transformation in the ``'linearly_transformed'`` feature. The condition number is ``2 ^ sqrt(condition_factor * n / 2)`` for dimension ``n >= 2``, and ``1`` in dimension one. Default is ``0``. This describes the existing transformation; it does not change its matrix or random stream.
+  - **condition_factor**: the scaling factor of the condition number of the linear transformation in the ``'linearly_transformed'`` feature. The condition number is ``2 ^ sqrt(condition_factor * n / 2)`` for dimension ``n >= 2``. In dimension one it is ``1``, and the variable is multiplied by ``2 ^ sqrt(condition_factor / 8)``. Default is ``0``.
 
   - **nan_rate**: the probability that the evaluation of the objective function will return NaN in the ``'random_nan'`` feature. Default is ``0.05``.
 

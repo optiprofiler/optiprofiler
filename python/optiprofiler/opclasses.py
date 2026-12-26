@@ -156,8 +156,9 @@ class Feature:
         - **condition_factor** (*float*) -- Scaling factor of the condition
           number of the linear transformation in
           ``'linearly_transformed'``. The condition number will be
-          ``2**sqrt(condition_factor * n / 2)`` for dimension ``n >= 2``
-          (and ``1`` for ``n = 1``). Default is ``0``.
+          ``2**sqrt(condition_factor * n / 2)`` for dimension ``n >= 2``. For
+          ``n = 1`` it is ``1``, and the variable is multiplied by
+          ``2**sqrt(condition_factor / 8)``. Default is ``0``.
         - **nan_rate** (*float*) -- Probability that an evaluation returns
           ``NaN`` in ``'random_nan'``. Default is ``0.05``.
         - **unrelaxable_bounds** (*bool*) -- Whether bound constraints are
@@ -591,7 +592,13 @@ class Feature:
             # so cond(A) is 2**sqrt(condition_factor * n / 2) for n >= 2.
             # Orthogonal rotation does not change the singular values; n=1 has cond(A)=1.
             log_condition_number = np.sqrt(self._options[FeatureOption.CONDITION_FACTOR] * problem.n / 2)
-            power = np.linspace(-log_condition_number/2, log_condition_number/2, problem.n)
+            if problem.n == 1:
+                # There is no conditioning to set, but the variable is scaled: by definition with the
+                # largest factor of the range, 2**sqrt(condition_factor / 8), as MATLAB has always done.
+                # (One point of linspace is the first end in NumPy and the last end in MATLAB.)
+                power = np.array([log_condition_number/2])
+            else:
+                power = np.linspace(-log_condition_number/2, log_condition_number/2, problem.n)
             A = np.diag(2**power) @ q.T
             inv = q @ np.diag(2**(-power))
         return A, b, inv
