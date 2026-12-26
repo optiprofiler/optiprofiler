@@ -71,6 +71,12 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %      solvers. For more information of performance and data profiles, see
 %      [1]_, [2]_, [5]_. For that of log-ratio profiles, see [4]_, [6]_.
 %
+%   3. A solver must call `fun`, `cub` and `ceq` in the process in which it was
+%      called, because every call is recorded. A call from a worker of a
+%      parallel pool (`parfor`, `parfeval`, or an option such as `UseParallel`)
+%      is refused, and the run counts as failed. Use the option `n_jobs` to use
+%      several processors.
+%
 %   %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %   Options:
@@ -1302,6 +1308,11 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             % Not suppressed by `silent`: the solvers did not start where the call asked them to start.
             printOptiProfilerMessage('WARNING', sprintf(['The initial point of the problem could not be projected onto the feasible region (option project_x0), ', ...
                 'so the solvers started from the initial point of the problem: %s'], projection_failure));
+        end
+        if isstruct(result) && isfield(result, 'refused_evaluations')
+            warnUnrecordedEvaluations(reshape(result.refused_evaluations, 1, numel(solvers), []), ...
+                reshape(result.n_eval == 0 & ~result.solver_output_fallback, 1, numel(solvers), []), ...
+                sprintf('the problem "%s"', problem.name), solver_names);
         end
         if profile_options.(ProfileOptionKey.SILENT.value) && ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
             appendReferenceHistoryDiagnostics(path_log, result, 'user', 'primary');

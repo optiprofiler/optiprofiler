@@ -281,6 +281,7 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
         solver_abnormal_terminations = false(n_problems, n_solvers, n_runs);
         solver_output_fallbacks = false(n_problems, n_solvers, n_runs);
         solver_evaluation_limit_stops = false(n_problems, n_solvers, n_runs);
+        refused_evaluations = false(n_problems, n_solvers, n_runs);
         for i_problem = 1:n_problems
             result = tmp_results{i_problem};
             problem_types{i_problem} = result.problem_type;
@@ -308,6 +309,11 @@ function [results, n_selected] = solveAllProblems(solvers, library, feature, pro
             if isfield(result, 'solver_evaluation_limit_stop')
                 solver_evaluation_limit_stops(i_problem, :, :) = result.solver_evaluation_limit_stop;
             end
+            refused_evaluations(i_problem, :, :) = result.refused_evaluations;
+        end
+        if strcmp(role, 'primary')
+            warnUnrecordedEvaluations(refused_evaluations, n_evals == 0 & ~solver_output_fallbacks, ...
+                sprintf('the problems of "%s"', plib), profile_options.(ProfileOptionKey.SOLVER_NAMES.value));
         end
 
         if n_problems > 0
