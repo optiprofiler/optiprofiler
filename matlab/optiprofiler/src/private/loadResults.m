@@ -127,7 +127,7 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
         results_plib = results_plibs{i_plib};
         results_plib = truncate_problems(results_plib, problem_options);
         if isfield(results_plib, 'results_plib_plain')
-            results_plib.results_plib_plain = truncate_problems(results_plib.results_plib_plain, problem_options);
+            results_plib.results_plib_plain = truncate_problems(results_plib.results_plib_plain, problem_options, results_plib.problem_names);
         end
         results_plibs{i_plib} = results_plib;
     end
@@ -319,8 +319,11 @@ function results_plib = truncate_solvers(results_plib, solvers_to_load)
     end
 end
 
-function results_plib = truncate_problems(results_plib, problem_options)
-    % Truncate the loaded data by the 'problem_options' field.
+function results_plib = truncate_problems(results_plib, problem_options, kept_names)
+    % Truncate the loaded data by the 'problem_options' field. The results of the plain feature keep the
+    % problems KEPT_NAMES, those that the experiment keeps. They cannot be filtered by themselves: a
+    % feature can change the type of a problem and the numbers of its constraints (a rotation turns bounds
+    % into linear constraints), and a filter would then drop the baseline of problems that stay.
     p_to_load = true(size(results_plib.problem_names));
 
     if isfield(problem_options, ProblemOptionKey.PTYPE.value)
@@ -445,6 +448,10 @@ function results_plib = truncate_problems(results_plib, problem_options)
                 p_to_load(i) = false;
             end
         end
+    end
+
+    if nargin > 2
+        p_to_load = ismember(results_plib.problem_names, kept_names);
     end
 
     % Truncate the loaded data.
