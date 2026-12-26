@@ -1,4 +1,8 @@
-function [profile_options, full_feature_stamp] = getDefaultProfileOptions(solvers, feature, profile_options)
+function [profile_options, full_feature_stamp, n_jobs_reason] = getDefaultProfileOptions(solvers, feature, profile_options)
+%GETDEFAULTPROFILEOPTIONS gets the default profile options.
+%   N_JOBS_REASON says what has made the default of `n_jobs` smaller than usual ('' if nothing).
+
+    n_jobs_reason = '';
     if ~isfield(profile_options,ProfileOptionKey.PLOT_OPTIONS.value)
         profile_options.(ProfileOptionKey.PLOT_OPTIONS.value) = struct();
     end
@@ -7,8 +11,14 @@ function [profile_options, full_feature_stamp] = getDefaultProfileOptions(solver
         % The pool and the cluster are asked only when the user does not give `n_jobs`. The toolbox
         % can be installed without a licence that can be checked out (none, every seat in use, or
         % the licence service cannot be reached); the problems are then solved sequentially.
-        [n_workers, pool_error] = getNumberOfPoolWorkers();
-        profile_options.(ProfileOptionKey.N_JOBS.value) = getConservativeDefaultNJobs(n_workers);
+        [n_workers, pool_error, pool_is_open] = getNumberOfPoolWorkers();
+        if n_workers > 1 && ~pool_is_open
+            % The workers of an open pool have their memory already.
+            [n_processors, memory] = usableResources();
+            [profile_options.(ProfileOptionKey.N_JOBS.value), n_jobs_reason] = getConservativeDefaultNJobs(n_workers, n_processors, memory);
+        else
+            profile_options.(ProfileOptionKey.N_JOBS.value) = getConservativeDefaultNJobs(n_workers);
+        end
         is_silent = isfield(profile_options, ProfileOptionKey.SILENT.value) && isequal(profile_options.(ProfileOptionKey.SILENT.value), true);
         if ~isempty(pool_error) && ~is_silent
             printOptiProfilerMessage('WARNING', sprintf('The Parallel Computing Toolbox cannot be used; the problems are solved sequentially (`n_jobs` is set to 1). Error message: %s', shortenMessageForLog(pool_error.message)));
