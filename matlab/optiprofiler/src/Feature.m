@@ -111,9 +111,10 @@ classdef Feature < handle
 %         Default is true.
 %       - condition_factor: the scaling factor of the condition number of the
 %         linear transformation in the 'linearly_transformed' feature. More
-%         specifically, the condition number of the linear transformation will
-%         2 ^ (condition_factor * n / 2), where `n` is the dimension of the
-%         problem. Default is 0.
+%         specifically, the condition number of the linear transformation is
+%         2 ^ sqrt(condition_factor * n / 2) for n >= 2, where `n` is the
+%         dimension of the problem. For n = 1 it is 1, and the variable is
+%         multiplied by 2 ^ sqrt(condition_factor / 8). Default is 0.
 %       - nan_rate: the probability that the evaluation of the objective
 %         function will return NaN in the 'random_nan' feature. Default is
 %         0.05.
@@ -130,7 +131,12 @@ classdef Feature < handle
 %       - mesh_type: the type of the mesh in the 'quantized' feature. It should
 %         be either 'absolute' or 'relative'. Default is 'absolute'.
 %       - ground_truth: whether the feature is the ground truth or not. Default
-%         is true.
+%         is true. Known issue: with `ground_truth` true and
+%         nonlinear constraints, the violations in the history are read through
+%         the functions of the solver and use up its budget of constraint
+%         evaluations, so that the results differ from those of Python 1.3.7
+%         and of 2.x. This is kept, because this version reproduces the results
+%         of the paper.
 %       - mod_x0: the modifier function to modify the inital guess in the 
 %         'custom' feature. It should be a function handle as follows:
 %               ``(random_stream, problem) -> modified_x0``,
@@ -614,8 +620,10 @@ classdef Feature < handle
                         Q = eye(problem.n);
                     end
                     % Generate a positive definite diagonal matrix D with condition number equal to
-                    % 2^(condition_factor * n / 2), where n is the dimension of the problem. In this
-                    % way, the condition number of Q * D^2 * Q' is 2^(condition_factor * n).
+                    % 2^sqrt(condition_factor * n / 2), where n is the dimension of the problem. In this
+                    % way, the condition number of Q * D^2 * Q' is the square of that number. For n = 1,
+                    % linspace gives its last end, and the variable is multiplied by
+                    % 2^sqrt(condition_factor / 8).
                     log_condition_number = sqrt(obj.options.(FeatureOptionKey.CONDITION_FACTOR.value) * problem.n / 2);
                     power = linspace(-log_condition_number/2, log_condition_number/2, problem.n);
                     A = diag(2.^power) * Q';
