@@ -34,6 +34,9 @@ _PROFILE_LABELSIZE = 12
 _PROFILE_TICK_LABELSIZE = 11
 _HISTORY_LABELSIZE = 12
 _HISTORY_TICK_LABELSIZE = 11
+# Scale of an axis of logarithms of ratios when every ratio is 1 (the solvers tie on every problem
+# that they both solve), so that no ratio sets it.
+_TIE_SCALE = 1.0
 _HISTORY_LEGEND_FONTSIZE = 10
 _HISTORY_YLABEL_PAD = 18
 # A display limit, never an oracle/score/data limit. Squared deviations, run
@@ -228,7 +231,7 @@ def _draw_log_ratio_profiles(ax, x, y, ratio_max, n_solvers_equal, solver_names,
     profile_context = set_profile_context(profile_options)
     n_problems = x.shape[0]
     if not np.isfinite(ratio_max) or ratio_max <= 0:
-        ratio_max = np.finfo(float).eps
+        ratio_max = _TIE_SCALE
     n_below = np.sum(y < 0) - n_solvers_equal
     n_above = np.sum(y > 0) - n_solvers_equal
 
@@ -270,7 +273,12 @@ def _get_extended_performances_data_profile_axes(work, problem_dimensions, profi
         # We output the log2(x_perf) and log2(ratio_max_perf). This is because we want the x-axis is in log2 scale in the performance profile.
         x_perf[np.isfinite(x_perf)] = np.log2(x_perf[np.isfinite(x_perf)])
         if ratio_max_perf > np.finfo(float).eps:
-            ratio_max_perf = max(np.log2(ratio_max_perf), np.finfo(float).eps)
+            ratio_max_perf = np.log2(ratio_max_perf)
+            if ratio_max_perf <= np.finfo(float).eps:
+                # Every solver that solves a problem solves it with the least work: all the
+                # ratios are 1, and their logarithm gives the axis no width. The axis then
+                # spans one unit (the ratios from 1 to 2), not machine epsilon.
+                ratio_max_perf = _TIE_SCALE
     x_perf[np.isinf(x_perf)] = 1.1 * ratio_max_perf
     if profile_options[ProfileOption.SEMILOGX]:
         x_perf = np.vstack([np.zeros((1, n_solvers)), x_perf])
@@ -376,9 +384,12 @@ def _get_log_ratio_profile_axes(work, curves):
     )
     y_log_ratio[log_ratio_finite] = np.log2(work_flat[log_ratio_finite, 0]) - np.log2(work_flat[log_ratio_finite, 1])
 
-    ratio_max = np.nanmax(np.abs(y_log_ratio[log_ratio_finite]), initial=np.finfo(float).eps)
-    if ratio_max == 0 or not np.isfinite(ratio_max):
-        ratio_max = np.finfo(float).eps
+    ratio_max = np.nanmax(np.abs(y_log_ratio[log_ratio_finite]), initial=0.0)
+    if not ratio_max > np.finfo(float).eps or not np.isfinite(ratio_max):
+        # No problem is solved by both solvers, or the two tie on every such problem: no ratio
+        # sets the scale. The bars of the problems that one solver alone solves are then
+        # drawn on a scale of 1, not of machine epsilon.
+        ratio_max = _TIE_SCALE
     
     fail1 = ~np.isfinite(work_flat[:, 0]) | (work_flat[:, 0] <= 0)
     fail2 = ~np.isfinite(work_flat[:, 1]) | (work_flat[:, 1] <= 0)
