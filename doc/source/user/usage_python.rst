@@ -291,7 +291,10 @@ The rules are:
 - Value changes (``noisy``, ``truncated``, ``random_nan``,
   ``nonquantifiable_constraints``) affect what solvers observe, never the
   scoring reference recorded in the histories. ``permuted`` and
-  ``linearly_transformed`` transport both. ``perturbed_x0`` only moves the
+  ``linearly_transformed`` transport both. The transformation has the condition
+  number ``2**sqrt(condition_factor * n / 2)``; a problem of one variable has no
+  conditioning, and its variable is multiplied by
+  ``2**sqrt(condition_factor / 8)``. ``perturbed_x0`` only moves the
   initial point. ``quantized`` with ``ground_truth=False`` snaps observations
   only; with ``ground_truth=True`` the inherited reference objective and
   nonlinear constraints are read at the snapped point as well, while bounds and

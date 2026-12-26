@@ -439,8 +439,9 @@ def _benchmark(
         The scaling factor of the condition number of the
         linear transformation in the 'linearly_transformed' feature. More
         specifically, the condition number of the linear transformation will
-        be ``2**sqrt(condition_factor * n / 2)`` for dimension n >= 2
-        (it is 1 when n = 1). Default is 0.
+        be ``2**sqrt(condition_factor * n / 2)`` for dimension n >= 2.
+        For n = 1 it is 1, and the variable is multiplied by
+        ``2**sqrt(condition_factor / 8)``. Default is 0.
     nan_rate : float, optional
         The probability that the evaluation of the objective
         function will return np.nan in the 'random_nan' feature. Default is
