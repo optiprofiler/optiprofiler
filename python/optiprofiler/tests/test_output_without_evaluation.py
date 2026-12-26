@@ -41,7 +41,8 @@ def test_output_without_evaluation_has_one_unit_of_work(library):
                     # Both solvers solve both problems with the same work.
                     assert y[-1] == 1.0
         for x, y in curve['out']['perf'][0] + curve['out']['perf'][1]:
-            # Every performance ratio is one: the curve steps at zero on the logarithmic axis.
-            assert np.all(np.abs(x) < 1e-12)
+            # Every performance ratio is one: the curve steps at zero on the logarithmic axis, which then
+            # ends at 1.1.
+            assert np.all(np.abs(x[:-1]) < 1e-12) and x[-1] == pytest.approx(1.1)
     # Equal work: the two output-based performance and data profiles coincide.
     np.testing.assert_array_equal(profile_scores[0, :, 1, :2], profile_scores[1, :, 1, :2])
