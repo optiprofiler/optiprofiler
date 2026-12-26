@@ -125,6 +125,17 @@ A few things cost more:
   hold.
 - In a ``'custom'`` feature, your own functions add the calls that they make.
 
+OptiProfiler counts and records every call of the functions that it gives to a
+solver. A solver must therefore call them in the MATLAB process in which it was
+called, and not on the workers of a parallel pool: with ``parfor``, ``parfeval``
+or an option such as ``UseParallel``. Such a call ends in the error
+``OptiProfiler:EvaluationElsewhere``, and the run counts as failed; otherwise the
+missing evaluations would make the solver look much better than it is. A
+``parfor`` that stays in the process of the solver, because there is no pool or
+because the benchmark itself solves the problems in parallel, does no harm. To
+use several processors, let the benchmark solve several problems at once with
+``options.n_jobs``.
+
 
 Example 3: useful option **load**
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

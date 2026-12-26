@@ -8,6 +8,7 @@ from numpy.linalg import lstsq
 from scipy.optimize import Bounds, LinearConstraint, NonlinearConstraint, minimize
 from scipy import __version__ as _SCIPY_VERSION
 
+from .recording import recorded_query
 from .utils import FeatureName, FeatureOption, get_logger, shorten_log_message
 
 
@@ -2291,6 +2292,14 @@ class Problem:
                 )
             self._x0 = res.x
 
+
+def _restore_marked_problem(cls, home):
+    """What another process gets of the problem of a run: nothing but the mark, by which it refuses to evaluate."""
+    instance = object.__new__(cls)
+    instance._home = home
+    return instance
+
+
 class FeaturedProblem(Problem):
     r"""
     Subclass of `Problem` that equips an optimization problem with a feature.
@@ -2474,6 +2483,9 @@ class FeaturedProblem(Problem):
         self._aub, self._bub = self._feature.modifier_linear_ub(self._seed, self._problem)
         self._aeq, self._beq = self._feature.modifier_linear_eq(self._seed, self._problem)
 
+        # The mark by which `benchmark` lets the functions answer its solver only (see `recorded_run`).
+        self._home = None
+
         # Store the histories of the objective function values, nonlinear
         # constraints, and maximum constraint violations.
         self._fun_hist = []
@@ -2501,6 +2513,14 @@ class FeaturedProblem(Problem):
             cv = self._problem.maxcv(A @ x + b)
         return f, cv
 
+
+    def __reduce_ex__(self, protocol):
+        if self.__dict__.get('_home') is not None:
+            # A solver sends its functions to another process, or copies them. The copy has to refuse
+            # every evaluation (see `recorded_run`), so it gets the mark only. The functions of the
+            # problem would be useless there, and most of them cannot be pickled.
+            return _restore_marked_problem, (type(self), self._home)
+        return super().__reduce_ex__(protocol)
 
     def __new__(cls, problem, feature, max_eval, seed=None):
         # Preprocess the problem.
@@ -2670,6 +2690,7 @@ class FeaturedProblem(Problem):
         """
         return np.array(self._maxcv_hist)
 
+    @recorded_query
     def fun(self, x):
         """
         Evaluate the objective function.
@@ -2729,6 +2750,7 @@ class FeaturedProblem(Problem):
 
         return f
 
+    @recorded_query
     def cub(self, x, record_hist=True):
         """
         Evaluate the nonlinear constraints ``cub(x) <= 0``.
@@ -2782,6 +2804,7 @@ class FeaturedProblem(Problem):
 
         return c
 
+    @recorded_query
     def ceq(self, x, record_hist=True):
         """
         Evaluate the nonlinear constraints ``ceq(x) == 0``.
