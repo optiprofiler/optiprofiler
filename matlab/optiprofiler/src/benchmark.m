@@ -748,31 +748,33 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 
     % Record the time stamp of the current experiment.
     time = datetime('now', 'Format', 'yyyyMMdd_HHmmss');
-    time_stamp = char(time);
 
     % Set the feature stamp.
     feature_stamp = profile_options.(ProfileOptionKey.FEATURE_STAMP.value);
 
-    % Create the stamp for the current experiment.
-    stamp = createStamp(solver_names, problem_options, feature_stamp, time_stamp, path_out);
-
-    path_stamp = fullfile(path_out, stamp);
+    % Create the stamp for the current experiment. A folder with the same name belongs to another
+    % experiment that has the same settings and started in the same second (two jobs of a batch system
+    % that differ only in the seed, for example). It is never touched; this experiment takes the next free
+    % second. The folder is made in the same step, so that two processes cannot take the same one.
+    path_out_existed = exist(path_out, 'dir') == 7;
+    if ~path_out_existed && ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
+        mkdir(path_out);
+    end
+    while true
+        time_stamp = char(time);
+        stamp = createStamp(solver_names, problem_options, feature_stamp, time_stamp, path_out);
+        path_stamp = fullfile(path_out, stamp);
+        if profile_options.(ProfileOptionKey.SCORE_ONLY.value) || exclusiveDirectory(path_stamp)
+            break;
+        end
+        time = time + seconds(1);
+    end
     path_log = fullfile(path_stamp, 'test_log');
     path_report = fullfile(path_log, 'report.txt');
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%% Create the directory to store the results. %%%%%%%%%%%%%%%%%%%%%%%%%%
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-    path_out_existed = exist(path_out, 'dir') == 7;
-    if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
-        if ~exist(path_stamp, 'dir')
-            mkdir(path_stamp);
-        else
-            rmdir(path_stamp, 's');
-            mkdir(path_stamp);
-        end
-    end
 
     if profile_options.(ProfileOptionKey.SCORE_ONLY.value) || ...
             strcmpi(profile_options.(ProfileOptionKey.DRAW_HIST_PLOTS.value), 'none')
@@ -1247,13 +1249,11 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 
     if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
         try
-            save(fullfile(path_log, 'data_for_loading.mat'), 'results_plibs');
+            saveResultsForLoading(fullfile(path_log, 'data_for_loading.mat'), results_plibs);
             addToReadme(path_readme_log, 'data_for_loading.mat', 'File, storing the data of the current experiment for future loading.');
         catch ME
-            if ~profile_options.(ProfileOptionKey.SILENT.value)
-                printOptiProfilerMessage('INFO', 'Failed to save the data of the current experiment.');
-                printOptiProfilerMessage('INFO', sprintf('Error message: %s', shortenMessageForLog(ME.message)));
-            end
+            % `silent` does not suppress it: the results cannot be loaded later.
+            printOptiProfilerMessage('WARNING', sprintf('Failed to save the data of the current experiment, so that it cannot be loaded later: %s', shortenMessageForLog(ME.message)));
         end
     end
 
