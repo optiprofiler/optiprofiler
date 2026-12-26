@@ -8,6 +8,7 @@ from matplotlib.lines import Line2D
 from pypdf import PdfWriter
 
 
+from ._resources import available_memory, usable_processors
 from .utils import FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, print_log_message, shorten_log_message
 
 
@@ -73,14 +74,41 @@ def _custom_problem_library_dir(custom_libs_path, plib):
     return resolved[0] if resolved else None
 
 
+# What a worker takes on small problems is about 0.2 GB; this leaves room for larger ones.
+_MEMORY_OF_A_WORKER = 0.5e9
+
+
 def _get_conservative_default_n_jobs():
     """
     Get a conservative default number of parallel jobs.
     """
-    n_workers = os.cpu_count() or 1
-    if n_workers <= 1:
-        return 1
-    return max(2, n_workers // 2)
+    return default_n_jobs()[0]
+
+
+def default_n_jobs():
+    """
+    The default number of parallel jobs, and what has made it smaller than usual (None if nothing).
+
+    It is about half of the processors that this process may use: a batch system or a container
+    often gives it a few processors of a large machine, and a worker for half of the machine
+    would then share each of them with many others. Where the system tells the available memory,
+    there is at most one worker for each 0.5 GB of it, so that the default does not exhaust the
+    memory of a small container or of a shared machine.
+    """
+    def conservative(n_processors):
+        return 1 if n_processors <= 1 else max(2, n_processors // 2)
+
+    n_machine = os.cpu_count() or 1
+    n_processors = usable_processors()
+    n_jobs = conservative(n_processors)
+    reasons = []
+    if n_jobs < conservative(n_machine):
+        reasons.append(f'this process may use {n_processors} of the {n_machine} processors')
+    memory = available_memory()
+    if memory is not None and memory // _MEMORY_OF_A_WORKER < n_jobs:
+        n_jobs = max(1, int(memory // _MEMORY_OF_A_WORKER))
+        reasons.append(f'{memory / 1e9:.1f} GB of memory are available')
+    return n_jobs, ' and '.join(reasons) or None
 
 
 def check_validity_problem_options(problem_options):
