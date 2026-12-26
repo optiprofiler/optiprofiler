@@ -828,28 +828,41 @@ class Feature:
             Modified objective function value.
         """
 
-        f = problem.fun(x)
+        return self._observe_fun(x, seed, problem, n_eval)[0]
+
+    # The three methods below return what a solver observes and, beside it, the value of the problem at
+    # `x` from which the observation was made: this is the value that the histories record, so it is
+    # not computed a second time. It is None if the problem was not evaluated at `x` (the
+    # feature 'quantized' evaluates it at another point).
+    def _observe_fun(self, x, seed, problem, n_eval):
+        if self._name == FeatureName.QUANTIZED:
+            mesh_size = self._options[FeatureOption.MESH_SIZE]
+            if self._options[FeatureOption.MESH_TYPE] == 'relative':
+                mesh_size *= np.maximum(1, np.abs(x))
+            x = _snap_to_mesh(x, mesh_size)
+            return problem.fun(x), None
+        base = f = problem.fun(x)
         if self._name == FeatureName.CUSTOM:
             if FeatureOption.MOD_FUN in self._options:
                 rng_custom = self.get_default_rng(seed, f, *x, n_eval)
-                return self._options[FeatureOption.MOD_FUN](x, rng_custom, problem)
+                return self._options[FeatureOption.MOD_FUN](x, rng_custom, problem), base
             else:
-                return f
+                return f, base
         elif self._name == FeatureName.NOISY:
             noise = self._compute_noise(x, seed, n_eval, f)
-            return self._apply_noise(f, noise)
+            return self._apply_noise(f, noise), base
         elif self._name == FeatureName.RANDOM_NAN:
             rng_random_nan = self.get_default_rng(seed, f, *x, n_eval)
             if rng_random_nan.random() < self._options[FeatureOption.NAN_RATE]:
-                return np.nan
+                return np.nan, base
             else:
-                return f
+                return f, base
         elif self._name == FeatureName.TRUNCATED:
             if np.isnan(f) or np.isinf(f):
                 # If f is NaN or Inf, we do not need to truncate it.
                 # Note that if f is NaN or Inf, digits will be set to NaN or Inf respectively, which will lead
                 # to an error when calling 'round(f, digits)'.
-                return f
+                return f, base
             rng_truncated = self.get_default_rng(seed, f, *x, n_eval)
             if f == 0.0:
                 digits = self._options[FeatureOption.SIGNIFICANT_DIGITS] - 1
@@ -863,25 +876,19 @@ class Feature:
                     f += rng_truncated.uniform(0.0, 10.0 ** (-digits))
                 else:
                     f -= rng_truncated.uniform(0.0, 10.0 ** (-digits))
-            return f
+            return f, base
         elif self._name == FeatureName.UNRELAXABLE_CONSTRAINTS:
             _, maxcv_bounds, maxcv_linear, maxcv_nonlinear = problem._maxcv(x)
             if self._options[FeatureOption.UNRELAXABLE_BOUNDS] and maxcv_bounds > 0.0:
-                return np.inf
+                return np.inf, base
             elif self._options[FeatureOption.UNRELAXABLE_LINEAR_CONSTRAINTS] and maxcv_linear > 0.0:
-                return np.inf
+                return np.inf, base
             elif self._options[FeatureOption.UNRELAXABLE_NONLINEAR_CONSTRAINTS] and maxcv_nonlinear > 0.0:
-                return np.inf
+                return np.inf, base
             else:
-                return f
-        elif self._name == FeatureName.QUANTIZED:
-            mesh_size = self._options[FeatureOption.MESH_SIZE]
-            if self._options[FeatureOption.MESH_TYPE] == 'relative':
-                mesh_size *= np.maximum(1, np.abs(x))
-            x = _snap_to_mesh(x, mesh_size)
-            return problem.fun(x)
+                return f, base
         else:
-            return f
+            return f, base
 
     def modifier_cub(self, x, seed, problem, n_eval_cub):
         """
@@ -907,24 +914,35 @@ class Feature:
             Modified values of the nonlinear inequality constraints.
         """
 
+        return self._observe_cub(x, seed, problem, n_eval_cub)[0]
+
+    def _observe_cub(self, x, seed, problem, n_eval_cub):
+        if self._name == FeatureName.QUANTIZED:
+            mesh_size = self._options[FeatureOption.MESH_SIZE]
+            if self._options[FeatureOption.MESH_TYPE] == 'relative':
+                mesh_size *= np.maximum(1, np.abs(x))
+            x = _snap_to_mesh(x, mesh_size)
+            return problem.cub(x), None
         cub = problem.cub(x)
+        # The features below change their values in place.
+        base = cub.copy()
         if cub.size == 0:
-            return cub
+            return cub, base
         elif self._name == FeatureName.CUSTOM:
             if FeatureOption.MOD_CUB in self._options:
                 rng_custom = self.get_default_rng(seed, *cub, *x, n_eval_cub)
-                return self._options[FeatureOption.MOD_CUB](x, rng_custom, problem)
+                return self._options[FeatureOption.MOD_CUB](x, rng_custom, problem), base
             else:
-                return cub
+                return cub, base
         elif self._name == FeatureName.NOISY:
             # Similar to the case in the modifier_fun method.
             noise = self._compute_noise(x, seed, n_eval_cub, cub, cub.size)
-            return self._apply_noise(cub, noise)
+            return self._apply_noise(cub, noise), base
         elif self._name == FeatureName.RANDOM_NAN:
             # Similar to the case in the modifier_fun method.
             rng_random_nan = self.get_default_rng(seed, *cub, *x, n_eval_cub)
             cub[rng_random_nan.random(cub.size) < self._options[FeatureOption.NAN_RATE]] = np.nan
-            return cub
+            return cub, base
         elif self._name == FeatureName.TRUNCATED:
             # Similar to the case in the modifier_fun method.
             rng_truncated = self.get_default_rng(seed, *cub, *x, n_eval_cub)
@@ -942,22 +960,15 @@ class Feature:
                 negative = finite & (cub < 0.0)
                 cub[positive] += rng_truncated.uniform(0.0, 10.0 ** (-digits[positive]))
                 cub[negative] -= rng_truncated.uniform(0.0, 10.0 ** (-digits[negative]))
-            return cub
+            return cub, base
         elif self._name == FeatureName.NONQUANTIFIABLE_CONSTRAINTS:
             # Set the elements whose value are less than or equal to 0 to 0.
             cub[cub <= 0.0] = 0.0
             # Set the rest to 1.
             cub[cub > 0.0] = 1.0
-            return cub
-        elif self._name == FeatureName.QUANTIZED:
-            # Similar to the case in the modifier_fun method.
-            mesh_size = self._options[FeatureOption.MESH_SIZE]
-            if self._options[FeatureOption.MESH_TYPE] == 'relative':
-                mesh_size *= np.maximum(1, np.abs(x))
-            x = _snap_to_mesh(x, mesh_size)
-            return problem.cub(x)
+            return cub, base
         else:
-            return cub
+            return cub, base
 
     def modifier_ceq(self, x, seed, problem, n_eval_ceq):
         """
@@ -983,24 +994,35 @@ class Feature:
             Modified values of the nonlinear equality constraints.
         """
 
+        return self._observe_ceq(x, seed, problem, n_eval_ceq)[0]
+
+    def _observe_ceq(self, x, seed, problem, n_eval_ceq):
+        if self._name == FeatureName.QUANTIZED:
+            mesh_size = self._options[FeatureOption.MESH_SIZE]
+            if self._options[FeatureOption.MESH_TYPE] == 'relative':
+                mesh_size *= np.maximum(1, np.abs(x))
+            x = _snap_to_mesh(x, mesh_size)
+            return problem.ceq(x), None
         ceq = problem.ceq(x)
+        # The features below change their values in place.
+        base = ceq.copy()
         if ceq.size == 0:
-            return ceq
+            return ceq, base
         elif self._name == FeatureName.CUSTOM:
             if FeatureOption.MOD_CEQ in self._options:
                 rng_custom = self.get_default_rng(seed, *ceq, *x, n_eval_ceq)
-                return self._options[FeatureOption.MOD_CEQ](x, rng_custom, problem)
+                return self._options[FeatureOption.MOD_CEQ](x, rng_custom, problem), base
             else:
-                return ceq
+                return ceq, base
         elif self._name == FeatureName.NOISY:
             # Similar to the case in the modifier_fun method.
             noise = self._compute_noise(x, seed, n_eval_ceq, ceq, ceq.size)
-            return self._apply_noise(ceq, noise)
+            return self._apply_noise(ceq, noise), base
         elif self._name == FeatureName.RANDOM_NAN:
             # Similar to the case in the modifier_fun method.
             rng_random_nan = self.get_default_rng(seed, *ceq, *x, n_eval_ceq)
             ceq[rng_random_nan.random(ceq.size) < self._options[FeatureOption.NAN_RATE]] = np.nan
-            return ceq
+            return ceq, base
         elif self._name == FeatureName.TRUNCATED:
             # Similar to the case in the modifier_fun method.
             rng_truncated = self.get_default_rng(seed, *ceq, *x, n_eval_ceq)
@@ -1017,22 +1039,15 @@ class Feature:
                 negative = finite & (ceq < 0.0)
                 ceq[positive] += rng_truncated.uniform(0.0, 10.0 ** (-digits[positive]))
                 ceq[negative] -= rng_truncated.uniform(0.0, 10.0 ** (-digits[negative]))
-            return ceq
+            return ceq, base
         elif self._name == FeatureName.NONQUANTIFIABLE_CONSTRAINTS:
             # Set the elements whose absolute value are less than or equal to 10^(-6) to 0.
             ceq[np.abs(ceq) <= 1e-6] = 0.0
             # Set the rest to 1.
             ceq[np.abs(ceq) > 1e-6] = 1.0
-            return ceq
-        elif self._name == FeatureName.QUANTIZED:
-            # Similar to the case in the modifier_fun method.
-            mesh_size = self._options[FeatureOption.MESH_SIZE]
-            if self._options[FeatureOption.MESH_TYPE] == 'relative':
-                mesh_size *= np.maximum(1, np.abs(x))
-            x = _snap_to_mesh(x, mesh_size)
-            return problem.ceq(x)
+            return ceq, base
         else:
-            return ceq
+            return ceq, base
 
     def _compute_noise(self, x, seed, n_eval, base_values, noise_size=None):
         if self._options[FeatureOption.NOISE_MODE] == 'deterministic':
@@ -2693,16 +2708,16 @@ class FeaturedProblem(Problem):
 
         # Evaluate the modified the objective function value according to the feature and return the
         # modified value.
-        f = self._feature.modifier_fun(A @ x + b, self._seed, self._problem, self.n_eval_fun)
+        f, f_true = self._feature._observe_fun(A @ x + b, self._seed, self._problem, self.n_eval_fun)
         self._last_fun = f
 
-        # Evaluate the objective function and store the results.
-        f_true = super().fun(A @ x + b)
-
-        # If the feature is 'quantized' and the option ``ground_truth'' is set to true, we should
-        # set f_true to f.
+        # If the feature is 'quantized' and the option ``ground_truth'' is set to true, the
+        # truth is f. Otherwise it is the value of the original objective function, which the
+        # feature has computed already unless it evaluated the function at another point.
         if self._feature.name == 'quantized' and self._feature.options[FeatureOption.GROUND_TRUTH]:
             f_true = f
+        elif f_true is None:
+            f_true = super().fun(A @ x + b)
 
         # We should not store the modified value because the performance of an optimization solver
         # should be measured using the original objective function.
@@ -2752,19 +2767,17 @@ class FeaturedProblem(Problem):
         A, b = self._feature.modifier_affine(self._seed, self._problem)[:2]
 
         # Evaluate the modified nonlinear inequality constraints and store the results.
-        c = self._feature.modifier_cub(A @ x + b, self._seed, self._problem, len(self._cub_hist))
+        c, c_true = self._feature._observe_cub(A @ x + b, self._seed, self._problem, len(self._cub_hist))
         self._last_cub = c
-
-        # Evaluate the nonlinear inequality constraints and store the results.
-        c_true = super().cub(A @ x + b)
-
-        # If the feature is 'quantized' and the option ``ground_truth'' is set to true, we should
-        # set c_true to c.
-        if self._feature.name == 'quantized' and self._feature.options[FeatureOption.GROUND_TRUTH]:
-            c_true = c
 
         # Record the history of the nonlinear inequality constraints only when `record_hist` is true.
         if record_hist:
+            # If the feature is 'quantized' and the option ``ground_truth'' is set to true, the
+            # truth is c. Otherwise it is the value of the original constraints, as for the objective.
+            if self._feature.name == 'quantized' and self._feature.options[FeatureOption.GROUND_TRUTH]:
+                c_true = c
+            elif c_true is None:
+                c_true = super().cub(A @ x + b)
             self._cub_hist.append(c_true)
 
         return c
@@ -2807,19 +2820,17 @@ class FeaturedProblem(Problem):
         A, b = self._feature.modifier_affine(self._seed, self._problem)[:2]
 
         # Evaluate the modified nonlinear equality constraints and store the results.
-        c = self._feature.modifier_ceq(A @ x + b, self._seed, self._problem, len(self._ceq_hist))
+        c, c_true = self._feature._observe_ceq(A @ x + b, self._seed, self._problem, len(self._ceq_hist))
         self._last_ceq = c
 
-        # Evaluate the nonlinear equality constraints and store the results.
-        c_true = super().ceq(A @ x + b)
-
-        # If the feature is 'quantized' and the option ``ground_truth'' is set to true, we should
-        # set c_true to c.
-        if self._feature.name == 'quantized' and self._feature.options[FeatureOption.GROUND_TRUTH]:
-            c_true = c
-        
         # Record the history of the nonlinear equality constraints only when `record_hist` is true.
         if record_hist:
+            # If the feature is 'quantized' and the option ``ground_truth'' is set to true, the
+            # truth is c. Otherwise it is the value of the original constraints, as for the objective.
+            if self._feature.name == 'quantized' and self._feature.options[FeatureOption.GROUND_TRUTH]:
+                c_true = c
+            elif c_true is None:
+                c_true = super().ceq(A @ x + b)
             self._ceq_hist.append(c_true)
 
         return c
