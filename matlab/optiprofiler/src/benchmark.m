@@ -61,6 +61,12 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %      solvers. For more information of performance and data profiles, see
 %      [1]_, [2]_, [5]_. For that of log-ratio profiles, see [4]_, [6]_.
 %
+%   3. A solver must call `fun`, `cub` and `ceq` in the process in which it was
+%      called, because every call is recorded. A call from a worker of a
+%      parallel pool (`parfor`, `parfeval`, or an option such as `UseParallel`)
+%      is refused, and the run counts as failed. Use the option `n_jobs` to use
+%      several processors.
+%
 %   %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %   Options:
@@ -956,6 +962,11 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
             printSolverLogAliases(solver_names, profile_options_problem.solver_log_names);
         end
         result = solveOneProblem(solvers, problem, feature, problem.name, length(problem.name), profile_options_problem, true, path_hist_plots);
+        if isstruct(result) && isfield(result, 'refused_evaluations')
+            warnUnrecordedEvaluations(reshape(result.refused_evaluations, 1, numel(solvers), []), ...
+                reshape(result.n_eval == 0 & ~result.solver_output_fallback, 1, numel(solvers), []), ...
+                sprintf('the problem "%s"', problem.name), solver_names);
+        end
         % fullfile('', '*') would name the files of the current folder.
         if ~profile_options.(ProfileOptionKey.SCORE_ONLY.value) && ~isempty(path_hist_plots)
             % We move the history plots to the feature directory.
