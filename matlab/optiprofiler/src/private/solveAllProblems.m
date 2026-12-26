@@ -1,8 +1,11 @@
-function [results, n_selected] = solveAllProblems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots)
+function [results, n_selected, names_left] = solveAllProblems(solvers, plib, feature, problem_options, profile_options, is_plot, path_hist_plots, names_left, is_last_library)
 %SOLVEALLPROBLEMS solves all problems in plib satisfying problem_options using solvers in the solvers and stores the computing results.
+%   NAMES_LEFT holds the names of the option problem_names that no library has offered so far; what
+%   is left at the last library is named in a warning before its problems are solved.
 
     results = struct();
     n_selected = 0;
+    if nargin < 9, names_left = {}; is_last_library = false; end
 
     % Get satisfied problem names.
     option_select = problem_options;
@@ -34,6 +37,7 @@ function [results, n_selected] = solveAllProblems(solvers, plib, feature, proble
         if size(selected_problem_names, 1) > 1
             selected_problem_names = selected_problem_names';
         end
+        names_left = setdiff(names_left, selected_problem_names, 'stable');
         if isempty(problem_names)
             problem_names = selected_problem_names;
         else
@@ -55,6 +59,10 @@ function [results, n_selected] = solveAllProblems(solvers, plib, feature, proble
 
     % The number of problems that the options select from the library.
     n_selected = numel(problem_names);
+    if is_last_library && ~isempty(names_left)
+        % `silent` does not suppress it, because the results lack problems that the caller asked for.
+        printOptiProfilerMessage('WARNING', unselectedNamesMessage(names_left, numel(unique(cellstr(problem_options.(ProblemOptionKey.PROBLEM_NAMES.value))))));
+    end
     if isempty(problem_names)
         if ~profile_options.(ProfileOptionKey.SILENT.value)
             fprintf('\n');

@@ -451,7 +451,10 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - excludelist: the list of problems to be excluded. Default is not to
 %         exclude any problem.
 %       - problem_names: the names of the problems to be selected. It should
-%         be a cell array of strings or chars. Default is not to select any
+%         be a cell array of strings or chars. The options above apply to these problems as
+%         well (with the default `ptype` and `maxdim`, for example, only
+%         unconstrained problems of dimension 1 and 2 are kept); a warning
+%         lists the names that select no problem. Default is not to select any
 %         problem by name but by the options above.
 %
 %       You may also pass an instance of the class Problem by the option
@@ -1114,6 +1117,11 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
         results_plibs = cell(1, numel(plibs));
         % The number of problems that the libraries select; an experiment without any is not kept.
         total_selected = 0;
+        % The names of the option `problem_names` that no library has offered so far.
+        names_left = {};
+        if isfield(problem_options, ProblemOptionKey.PROBLEM_NAMES.value)
+            names_left = unique(reshape(cellstr(problem_options.(ProblemOptionKey.PROBLEM_NAMES.value)), 1, []), 'stable');
+        end
         for i_plib = 1:numel(plibs)
             plib = plibs{i_plib};
             if ~profile_options.(ProfileOptionKey.SILENT.value)
@@ -1149,7 +1157,7 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 
             % Solve all the problems from the current problem library with the specified options and
             % get the computation results.
-            [results_plib, n_selected] = solveAllProblems(solvers, plib, feature, problem_options, profile_options, true, path_hist_plots_plib);
+            [results_plib, n_selected, names_left] = solveAllProblems(solvers, plib, feature, problem_options, profile_options, true, path_hist_plots_plib, names_left, i_plib == numel(plibs));
             total_selected = total_selected + n_selected;
 
             % If there are no problems selected or solved, skip the rest of the code, print a message,
