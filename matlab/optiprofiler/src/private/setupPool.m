@@ -11,13 +11,23 @@ function success = setupPool(n_jobs, silent)
         return;
     end
 
-    % Check the default setting for the maximum number of workers in the cluster profile.
-    defaultCluster = parcluster();
-    max_workers = defaultCluster.NumWorkers;
-
-    % Check whether there is an existing parallel pool.
-    if ~isempty(gcp('nocreate'))
+    % Check the default setting for the maximum number of workers in the cluster profile, and whether
+    % there is an existing parallel pool. The toolbox can be installed without a licence that can be
+    % checked out; these questions then raise an error.
+    try
+        defaultCluster = parcluster();
+        max_workers = defaultCluster.NumWorkers;
         myCluster = gcp('nocreate');
+    catch ME
+        if ~silent
+            fprintf('\n');
+            printOptiProfilerMessage('WARNING', 'The Parallel Computing Toolbox cannot be used; the problems are solved sequentially.');
+            printOptiProfilerMessage('WARNING', sprintf('Error message: %s', shortenMessageForLog(ME.message)));
+        end
+        success = false;
+        return;
+    end
+    if ~isempty(myCluster)
         n_workers = myCluster.NumWorkers;
         if n_jobs <= n_workers
             % If there are more workers than `n_jobs`, then we will use `n_jobs` workers.
