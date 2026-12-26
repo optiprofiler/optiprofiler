@@ -205,7 +205,14 @@ classdef FeatureKernel < handle
                     % so cond(A)=2^sqrt(condition_factor*n/2) for n>=2. Orthogonal
                     % rotation preserves singular values; n=1 has cond(A)=1.
                     log_condition_number = sqrt(obj.options.(FeatureOptionKey.CONDITION_FACTOR.value) * problem.n / 2);
-                    power = linspace(-log_condition_number/2, log_condition_number/2, problem.n);
+                    if problem.n == 1
+                        % There is no conditioning to set, but the variable is scaled: by definition with
+                        % the largest factor of the range, 2^sqrt(condition_factor / 8), as before. (One
+                        % point of linspace is the last end in MATLAB and the first end in NumPy.)
+                        power = log_condition_number/2;
+                    else
+                        power = linspace(-log_condition_number/2, log_condition_number/2, problem.n);
+                    end
                     A = diag(2.^power) * Q';
                     inv = Q * diag(2.^-power);
                     % A huge condition factor overflows: name the option, which the check of the
