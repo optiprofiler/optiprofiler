@@ -113,8 +113,9 @@ classdef Feature < handle
 %       - condition_factor: the scaling factor of the condition number of the
 %         linear transformation in the 'linearly_transformed' feature. More
 %         specifically, the condition number of the linear transformation is
-%         2 ^ sqrt(condition_factor * n / 2) for n >= 2 (and 1 for n = 1),
-%         where `n` is the dimension of the problem. Default is 0.
+%         2 ^ sqrt(condition_factor * n / 2) for n >= 2, where `n` is the
+%         dimension of the problem. For n = 1 it is 1, and the variable is
+%         multiplied by 2 ^ sqrt(condition_factor / 8). Default is 0.
 %       - nan_rate: the probability that the evaluation of the objective
 %         function will return NaN in the 'random_nan' feature. Default is
 %         0.05.
@@ -621,7 +622,14 @@ classdef Feature < handle
                     % so cond(A)=2^sqrt(condition_factor*n/2) for n>=2. Orthogonal
                     % rotation preserves singular values; n=1 has cond(A)=1.
                     log_condition_number = sqrt(obj.options.(FeatureOptionKey.CONDITION_FACTOR.value) * problem.n / 2);
-                    power = linspace(-log_condition_number/2, log_condition_number/2, problem.n);
+                    if problem.n == 1
+                        % There is no conditioning to set, but the variable is scaled: by definition with
+                        % the largest factor of the range, 2^sqrt(condition_factor / 8), as before. (One
+                        % point of linspace is the last end in MATLAB and the first end in NumPy.)
+                        power = log_condition_number/2;
+                    else
+                        power = linspace(-log_condition_number/2, log_condition_number/2, problem.n);
+                    end
                     A = diag(2.^power) * Q';
                     inv = Q * diag(2.^-power);
                 otherwise
