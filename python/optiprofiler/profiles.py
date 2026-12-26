@@ -11,6 +11,7 @@ import importlib.util
 import threading
 import time
 import warnings
+import zlib
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime
 from functools import wraps
@@ -1491,6 +1492,7 @@ def _benchmark(
                 path_hist_plots_plib.mkdir(parents=True, exist_ok=True)
 
             n_problems_solved = len(results_plib['problem_names'])
+            plot_profile_options = {**profile_options, _HISTORY_FILE_NAMES_KEY: _distinct_history_file_names(results_plib['problem_names'])}
             for i_problem in range(n_problems_solved):
                 problem_name = results_plib['problem_names'][i_problem]
                 problem_type = results_plib['problem_types'][i_problem]
@@ -1514,7 +1516,7 @@ def _benchmark(
                 _draw_problem_history_plot(
                     problem_name, problem_type, problem_dim, profile_options['solver_names'],
                     solvers_success, fun_history, maxcv_history, fun_init, maxcv_init,
-                    n_eval, profile_options, path_hist_plots_plib
+                    n_eval, plot_profile_options, path_hist_plots_plib
                 )
 
             if not profile_options[ProfileOption.SILENT]:
@@ -2298,6 +2300,7 @@ def _solve_all_problems(solvers, plib, feature, problem_options, profile_options
     len_problem_names = max(len(name) for name in problem_names)
     max_eval_factor = profile_options[ProfileOption.MAX_EVAL_FACTOR]
     profile_options_log, solver_aliases_used = _with_solver_log_names(profile_options, len_problem_names)
+    profile_options_log[_HISTORY_FILE_NAMES_KEY] = _distinct_history_file_names(problem_names)
     if not profile_options[ProfileOption.SILENT]:
         logger.info('')
         logger.info(f'There are {n_problems} problems selected from "{plib}" to test.')
@@ -2513,8 +2516,34 @@ def _solve_one_problem_wrapper(solvers, feature, problem_name, len_problem_names
     return result
 
 
-def _safe_history_pdf_file_name(problem_name):
-    return re.sub(r'^[-_]+', '', re.sub(r'[-_]+', '_', re.sub(r'[^a-zA-Z0-9\-_]', '', str(problem_name).replace(' ', '_')))) + '.pdf'
+def _safe_history_pdf_file_name(problem_name, distinct=False):
+    stem = re.sub(r'^[-_]+', '', re.sub(r'[-_]+', '_', re.sub(r'[^a-zA-Z0-9\-_]', '', str(problem_name).replace(' ', '_'))))
+    if distinct or not stem:
+        # The name is reduced to ASCII letters, digits and underscores. If nothing is left, or if
+        # another problem is left with the same name, a checksum of the whole name is added.
+        stem = f"{stem or 'problem'}_{zlib.crc32(str(problem_name).encode('utf-8', 'surrogatepass')):08x}"
+    return stem + '.pdf'
+
+
+# The file names of the history plots of a library that differ from `_safe_history_pdf_file_name`.
+_HISTORY_FILE_NAMES_KEY = '_history_file_names'
+
+
+def _distinct_history_file_names(problem_names):
+    """
+    The history plots whose file name needs a checksum, as a dict from problem name to file name.
+
+    Two problems of a library can be left with the same file name ("P.1" and "P1", or two
+    Chinese names), and one would overwrite the plots of the other. Names that differ in the
+    case of a letter only are the same file on Windows and macOS.
+    """
+    problem_names = list(dict.fromkeys(problem_names))
+    count = {}
+    for name in problem_names:
+        key = _safe_history_pdf_file_name(name).lower()
+        count[key] = count.get(key, 0) + 1
+    return {name: _safe_history_pdf_file_name(name, distinct=True) for name in problem_names
+            if count[_safe_history_pdf_file_name(name).lower()] > 1}
 
 
 def _format_feature_title(feature_name, profile_context):
@@ -2599,7 +2628,7 @@ def _export_problem_history_plots(problem_name, problem_type, problem_dim, solve
     processed_solver_names = [format_profile_text(name, profile_context) for name in solver_names]
 
     path_hist_plots = Path(path_hist_plots)
-    pdf_file_name = _safe_history_pdf_file_name(problem_name)
+    pdf_file_name = profile_options.get(_HISTORY_FILE_NAMES_KEY, {}).get(problem_name) or _safe_history_pdf_file_name(problem_name)
     outputs = [
         (path_hist_plots / pdf_file_name, 'combined'),
         (path_hist_plots / 'raw' / pdf_file_name, 'raw'),
