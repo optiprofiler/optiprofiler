@@ -97,7 +97,7 @@ classdef TestQuantizedReads < matlab.unittest.TestCase
             testCase.verifyReads(log, [], [], []);
         end
 
-        function composedViewKeepsOneReadPerChannel(testCase, groundTruth)
+        function composedViewReadsEachPointOnce(testCase, groundTruth)
             [problem, log] = testCase.oracle();
             stage = struct('name', 'quantized', 'options', struct('mesh_size', testCase.Mesh, ...
                 'mesh_type', 'absolute', 'ground_truth', groundTruth));
@@ -106,12 +106,13 @@ classdef TestQuantizedReads < matlab.unittest.TestCase
             TestQuantizedReads.clear(log);
             testCase.verifyEqual(featured.fun(testCase.X), testCase.SnappedX^2);
             truth = testCase.truthPoint(groundTruth, testCase.X, testCase.SnappedX);
-            % Each view reads its predecessor once: an observation and a reference.
-            testCase.verifyReads(log, [testCase.SnappedX, truth], truth, truth);
+            % An observation and a reference; one read serves both if they are at the same point.
+            observed_and_truth = unique([testCase.SnappedX, truth], 'stable');
+            testCase.verifyReads(log, observed_and_truth, truth, truth);
             testCase.verifyEqual(featured.fun_hist, truth^2);
             TestQuantizedReads.clear(log);
             featured.cub(testCase.X);
-            testCase.verifyEqual(log('cub'), [testCase.SnappedX, truth]);
+            testCase.verifyEqual(log('cub'), observed_and_truth);
         end
     end
 

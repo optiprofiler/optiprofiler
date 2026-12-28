@@ -331,7 +331,8 @@ classdef TestLoadReplot < matlab.unittest.TestCase
             end
             options = struct('problem', Problem(struct('fun', @(x) sum(x.^2), 'x0', [1; 2])), 'score_only', true, ...
                 'silent', true, 'n_jobs', 1, 'max_eval_factor', 2); %#ok<NASGU>
-            testCase.verifyEmpty(strtrim(evalc('benchmark({@(fun, x0) x0, @(fun, x0) x0}, options);')));
+            % (A solver that evaluates nothing gets a warning also with `silent`: see TestEvaluationsElsewhere.)
+            testCase.verifyEmpty(strtrim(evalc('benchmark({@(fun, x0) x0 + 0 * fun(x0), @(fun, x0) x0 + 0 * fun(x0)}, options);')));
         end
 
     end

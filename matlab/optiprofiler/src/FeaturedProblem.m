@@ -177,6 +177,15 @@ classdef FeaturedProblem < Problem
         kernel
         final_view
         reference_history_failure = []
+        % Whether the object serves a solver of `benchmark` (see recordRun).
+        serves_a_run = false
+    end
+
+    properties (GetAccess = private, SetAccess = private, Transient)
+
+        % True in the object itself. MATLAB does not copy a transient property to a worker of a
+        % parallel pool or to a file, so that a copy finds the default here.
+        is_the_original = false
     end
 
     properties (Hidden, GetAccess = public, SetAccess = private)
@@ -427,6 +436,7 @@ classdef FeaturedProblem < Problem
                 is, and nothing is evaluated or recorded.
             %}
 
+            obj.refuseCopy();
             if obj.real_n_eval_fun >= 2 * obj.max_eval
                 obj.evaluation_limit_reached = true;
                 error("MATLAB:FeaturedProblem:funExceedTerminationEval", "The number of the objective function evaluations has reached %d (two times the maximum function evaluations).", 2 * obj.max_eval);
@@ -441,9 +451,11 @@ classdef FeaturedProblem < Problem
             end
 
             if ~isempty(obj.final_view)
+                obj.final_view.endQuery();
                 f = obj.final_view.fun(x);
                 obj.last_fun = f;
                 obj.fun_hist = [obj.fun_hist,obj.final_view.referenceValue('fun',x)];
+                obj.final_view.endQuery();
                 try
                     obj.maxcv_hist = [obj.maxcv_hist,obj.final_view.referenceMaxcv(x)];
                 catch err
@@ -461,13 +473,16 @@ classdef FeaturedProblem < Problem
             % Evaluate the modified the objective function value according to the feature and return the
             % modified value. We should not store the modified value because the performance 
             % of an optimization solver should be measured using the original objective function.
-            f = obj.kernel.modifier_fun(A * x + b, obj.seed, obj.problem, obj.n_eval_fun);
+            [f, base] = obj.kernel.modifier_fun(A * x + b, obj.seed, obj.problem, obj.n_eval_fun);
             obj.last_fun = f;
 
             % If the feature is 'quantized' and the option ``ground_truth'' is set to true, the
             % truth is f. Otherwise, evaluate the objective function.
             if strcmp(obj.kernel.name, FeatureName.QUANTIZED.value) && obj.kernel.options.(FeatureOptionKey.GROUND_TRUTH.value)
                 f_true = f;
+            elseif ~isempty(base)
+                % The value from which the feature made the observation.
+                f_true = base{1};
             else
                 f_true = obj.problem.fun(A * x + b);
             end
@@ -503,6 +518,7 @@ classdef FeaturedProblem < Problem
                 cub, whatever x is, and nothing is evaluated or recorded.
             %}
 
+            obj.refuseCopy();
             if obj.real_n_eval_cub >= 2 * obj.max_eval
                 obj.evaluation_limit_reached = true;
                 error("MATLAB:FeaturedProblem:cubExceedTerminationEval", "The number of the nonlinear inequality constraint evaluations has reached %d (two times the maximum function evaluations).", 2 * obj.max_eval);
@@ -517,11 +533,13 @@ classdef FeaturedProblem < Problem
             end
 
             if ~isempty(obj.final_view)
+                obj.final_view.endQuery();
                 cub_ = obj.final_view.cub(x);
                 obj.last_cub = cub_;
                 if nargin < 3 || record_hist
                     obj.cub_hist = [obj.cub_hist,obj.final_view.referenceValue('cub',x)];
                 end
+                obj.final_view.endQuery();
                 return
             end
 
@@ -531,7 +549,7 @@ classdef FeaturedProblem < Problem
             [A, b] = obj.kernel.modifier_affine(obj.seed, obj.problem);
 
             % Evaluate the nonlinear inequality constraints and store the results.
-            cub_ = obj.kernel.modifier_cub(A * x + b, obj.seed, obj.problem, obj.n_eval_cub);
+            [cub_, base] = obj.kernel.modifier_cub(A * x + b, obj.seed, obj.problem, obj.n_eval_cub);
             obj.last_cub = cub_;
             
             % Record the history of the nonlinear inequality constraints only when `record_hist` is true.
@@ -541,6 +559,8 @@ classdef FeaturedProblem < Problem
                 % truth is cub_. Otherwise, evaluate the nonlinear inequality constraints.
                 if strcmp(obj.kernel.name, FeatureName.QUANTIZED.value) && obj.kernel.options.(FeatureOptionKey.GROUND_TRUTH.value)
                     cub_true = cub_;
+                elseif ~isempty(base)
+                    cub_true = base{1};
                 else
                     cub_true = obj.problem.cub(A * x + b);
                 end
@@ -571,6 +591,7 @@ classdef FeaturedProblem < Problem
                 ceq, whatever x is, and nothing is evaluated or recorded.
             %}
 
+            obj.refuseCopy();
             if obj.real_n_eval_ceq >= 2 * obj.max_eval
                 obj.evaluation_limit_reached = true;
                 error("MATLAB:FeaturedProblem:ceqExceedTerminationEval", "The number of the nonlinear equality constraint evaluations has reached %d (two times the maximum function evaluations).", 2 * obj.max_eval);
@@ -585,11 +606,13 @@ classdef FeaturedProblem < Problem
             end
 
             if ~isempty(obj.final_view)
+                obj.final_view.endQuery();
                 ceq_ = obj.final_view.ceq(x);
                 obj.last_ceq = ceq_;
                 if nargin < 3 || record_hist
                     obj.ceq_hist = [obj.ceq_hist,obj.final_view.referenceValue('ceq',x)];
                 end
+                obj.final_view.endQuery();
                 return
             end
 
@@ -599,7 +622,7 @@ classdef FeaturedProblem < Problem
             [A, b] = obj.kernel.modifier_affine(obj.seed, obj.problem);
 
             % Evaluate the nonlinear equality constraints and store the results.
-            ceq_ = obj.kernel.modifier_ceq(A * x + b, obj.seed, obj.problem, obj.n_eval_ceq);
+            [ceq_, base] = obj.kernel.modifier_ceq(A * x + b, obj.seed, obj.problem, obj.n_eval_ceq);
             obj.last_ceq = ceq_;
 
             % Record the history of the nonlinear equality constraints only when `record_hist` is true.
@@ -609,6 +632,8 @@ classdef FeaturedProblem < Problem
                 % truth is ceq_. Otherwise, evaluate the nonlinear equality constraints.
                 if strcmp(obj.kernel.name, FeatureName.QUANTIZED.value) && obj.kernel.options.(FeatureOptionKey.GROUND_TRUTH.value)
                     ceq_true = ceq_;
+                elseif ~isempty(base)
+                    ceq_true = base{1};
                 else
                     ceq_true = obj.problem.ceq(A * x + b);
                 end
@@ -778,6 +803,15 @@ classdef FeaturedProblem < Problem
     end
 
     methods (Access = private)
+        function refuseCopy(obj)
+            % An evaluation through a copy cannot be recorded (see recordRun).
+            if obj.serves_a_run && ~obj.is_the_original
+                error('OptiProfiler:EvaluationElsewhere', ['The functions that OptiProfiler gives to a solver were called on a worker of a parallel ', ...
+                    'pool, or through a copy of them, where the evaluation cannot be recorded. Let the solver evaluate in the process in which ', ...
+                    'it was called, and use the option n_jobs to use several processors.']);
+            end
+        end
+
         function x = solverPoint(obj, x, method)
             % The point at which a solver asks for fun, cub or ceq, as a column. A point of
             % another size failed in the product with the matrix of the change of variables
@@ -871,6 +905,18 @@ classdef FeaturedProblem < Problem
     end
 
     methods (Hidden)
+        function recordRun(obj)
+            % Let the functions answer the solver that is about to be called, and only through this object.
+            %
+            % The history and the budget belong to one object in one process. A solver that evaluates on
+            % the workers of a parallel pool (parfor, parfeval, an option such as UseParallel) works on
+            % copies of it, so that all or a part of its evaluations would be missing and the run would
+            % look much better than it is: such a copy refuses to evaluate. An object that a
+            % user builds can be copied and evaluated anywhere.
+            obj.serves_a_run = true;
+            obj.is_the_original = true;
+        end
+
         function failure = historyFailure(obj)
             failure = obj.reference_history_failure;
         end

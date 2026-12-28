@@ -205,7 +205,14 @@ classdef FeatureKernel < handle
                     % so cond(A)=2^sqrt(condition_factor*n/2) for n>=2. Orthogonal
                     % rotation preserves singular values; n=1 has cond(A)=1.
                     log_condition_number = sqrt(obj.options.(FeatureOptionKey.CONDITION_FACTOR.value) * problem.n / 2);
-                    power = linspace(-log_condition_number/2, log_condition_number/2, problem.n);
+                    if problem.n == 1
+                        % There is no conditioning to set, but the variable is scaled: by definition with
+                        % the largest factor of the range, 2^sqrt(condition_factor / 8), as before. (One
+                        % point of linspace is the last end in MATLAB and the first end in NumPy.)
+                        power = log_condition_number/2;
+                    else
+                        power = linspace(-log_condition_number/2, log_condition_number/2, problem.n);
+                    end
                     A = diag(2.^power) * Q';
                     inv = Q * diag(2.^-power);
                     % A huge condition factor overflows: name the option, which the check of the
@@ -504,7 +511,7 @@ classdef FeatureKernel < handle
             end
         end
 
-        function f = modifier_fun(obj, x, seed, problem, n_eval)
+        function [f, base] = modifier_fun(obj, x, seed, problem, n_eval)
             %{
             Modify the objective function value.
 
@@ -528,6 +535,10 @@ classdef FeatureKernel < handle
                 Modified objective function value.
             %}
 
+            % The second output is a cell with the value of the problem at x from which the
+            % observation is made, so that the histories need not compute it again. It is
+            % empty if the problem was not evaluated at x.
+            base = {};
             if strcmp(obj.name, FeatureName.QUANTIZED.value)
                 f = problem.fun(obj.snapped(x));
                 return;
@@ -538,6 +549,7 @@ classdef FeatureKernel < handle
             xCell = num2cell(x);
 
             f = problem.fun(x);
+            base = {f};
 
             switch obj.name
                 case FeatureName.CUSTOM.value
@@ -594,7 +606,7 @@ classdef FeatureKernel < handle
             end
         end
 
-        function cub_ = modifier_cub(obj, x, seed, problem, n_eval_cub)
+        function [cub_, base] = modifier_cub(obj, x, seed, problem, n_eval_cub)
             %{
             Modify the values of the nonlinear inequality constraints.
 
@@ -618,6 +630,10 @@ classdef FeatureKernel < handle
                 Modified values of the nonlinear inequality constraints.
             %}
 
+            % The second output is a cell with the value of the problem at x from which the
+            % observation is made, so that the histories need not compute it again. It is
+            % empty if the problem was not evaluated at x.
+            base = {};
             if strcmp(obj.name, FeatureName.QUANTIZED.value)
                 cub_ = problem.cub(obj.snapped(x));
                 return;
@@ -628,6 +644,7 @@ classdef FeatureKernel < handle
             xCell = num2cell(x);
 
             cub_ = problem.cub(x);
+            base = {cub_};
             % If cub_ is empty, return directly!
             if isempty(cub_)
                 return;
@@ -675,7 +692,7 @@ classdef FeatureKernel < handle
             end
         end
 
-        function ceq_ = modifier_ceq(obj, x, seed, problem, n_eval_ceq)
+        function [ceq_, base] = modifier_ceq(obj, x, seed, problem, n_eval_ceq)
             %{
             Modify the values of the nonlinear equality constraints.
 
@@ -699,6 +716,10 @@ classdef FeatureKernel < handle
                 Modified values of the nonlinear equality constraints.
             %}
 
+            % The second output is a cell with the value of the problem at x from which the
+            % observation is made, so that the histories need not compute it again. It is
+            % empty if the problem was not evaluated at x.
+            base = {};
             if strcmp(obj.name, FeatureName.QUANTIZED.value)
                 ceq_ = problem.ceq(obj.snapped(x));
                 return;
@@ -709,6 +730,7 @@ classdef FeatureKernel < handle
             xCell = num2cell(x);
 
             ceq_ = problem.ceq(x);
+            base = {ceq_};
             % If ceq_ is empty, return directly!
             if isempty(ceq_)
                 return;

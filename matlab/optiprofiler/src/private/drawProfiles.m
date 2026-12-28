@@ -3,7 +3,7 @@ function [fig_perf, fig_data, fig_log_ratio, curves, graphics_ok, presentation, 
 %   GRAPHICS_CAUSE is the identifier of the native drawing error that made
 %   GRAPHICS_OK false, and '' otherwise.
 
-    solver_names = cellfun(@escapeLatexText, solver_names, 'UniformOutput', false);
+    solver_names = namesForFigure(solver_names);
     n_solvers = size(work, 2);
 
     % Numerical curves are also the scoring input. Compute them independently
@@ -258,10 +258,9 @@ function [ticks, tickLabels] = perfTicks(ratio_cut_perf, is_semilogx)
         tickLabels = arrayfun(@(x) num2str(2 ^ x), ticks, 'UniformOutput', false);
     else
         if ratio_cut_perf >= 5
-            max_power = floor(ratio_cut_perf);
-            ticks = linspace(1, max_power, 5);
-            ticks(2:end-1) = round(ticks(2:end-1));
-            ticks = unique(ticks, 'stable');
+            % The axis begins at 1.
+            ticks = roundTicks(floor(ratio_cut_perf));
+            ticks = [1, ticks(ticks > 1)];
         elseif ratio_cut_perf >= 2
             max_power = floor(ratio_cut_perf);
             ticks = (1:1:max_power);
@@ -301,10 +300,7 @@ function [ticks, tickLabels] = dataTicks(ratio_cut_data, is_semilogx)
         end
     else
         if ratio_cut_data >= 5
-            max_power = floor(ratio_cut_data);
-            ticks = linspace(0, max_power, 5);
-            ticks(2:end-1) = round(ticks(2:end-1));
-            ticks = unique(ticks, 'stable');
+            ticks = roundTicks(floor(ratio_cut_data));
         elseif ratio_cut_data >= 1
             max_power = floor(ratio_cut_data);
             ticks = (0:1:max_power);

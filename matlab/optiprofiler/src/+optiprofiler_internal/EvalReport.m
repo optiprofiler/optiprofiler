@@ -587,6 +587,18 @@ classdef EvalReport < handle
                             else, item.(to) = reshape(value.(from)(p,:,:), ns, nr); end
                         end
                     end
+                    % The arrays of a library are padded to the budget of its largest problem. The display
+                    % aggregation is keyed on the length of the problem itself, as in the figures: without
+                    % this, a run that draws no history plot reported the panels of a small problem with
+                    % far fewer points than a run that draws them.
+                    factor = self.maxEvalFactor;
+                    if isfield(value, 'max_eval_factor') && ~isempty(value.max_eval_factor), factor = double(value.max_eval_factor); end
+                    if isfield(item, 'fun_history') && isfield(item, 'n_eval') && isscalar(factor) && isfinite(factor)
+                        own_length = min(size(item.fun_history, 3), max([ceil(factor * item.problem_dim), max(item.n_eval(:)), 1]));
+                        for key = {'fun_history', 'maxcv_history', 'merit_history'}
+                            if isfield(item, key{1}), item.(key{1}) = item.(key{1})(:, :, 1:own_length); end
+                        end
+                    end
                     for key = {'fun_inits', 'maxcv_inits', 'merit_inits'}
                         if isfield(value, key{1}), item.(key{1}) = value.(key{1})(p,:); end
                     end

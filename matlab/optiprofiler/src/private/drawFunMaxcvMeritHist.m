@@ -56,6 +56,14 @@ function drawFunMaxcvMeritHist(ax, y, solver_names, is_cum, problem_n, y_shift, 
         if ~isempty(positive)
             log_low = log10(min(positive));
             log_high = log10(max(positive));
+            means = [y_values_m{:}];
+            means = means(means > 0);
+            if ~isempty(means)
+                % The panel shows the curves; an error band may leave it below. When the values are
+                % shifted, the lowest edge of the band is mapped to about machine epsilon: an axis
+                % that reached it had 16 decades, with all the curves in the uppermost ones.
+                log_low = max(log_low, log10(min(means)) - 1);
+            end
             margin = max(0.05 * (log_high - log_low), 0.05);
             % Explicit representable limits avoid overflow/underflow in
             % automatic logarithmic margins. No floor is applied to data.
@@ -96,7 +104,10 @@ function drawFunMaxcvMeritHist(ax, y, solver_names, is_cum, problem_n, y_shift, 
     box(ax, 'on');
     hold(ax, 'off');
     if abs(xl_lim - xr_lim) < eps
-        xr_lim = xl_lim + eps;
+        % A single evaluation lies in the middle of the axis. (An axis of the width eps had labels like
+        % 0.499999999999995.)
+        xl_lim = 0.5 / (problem_n + 1);
+        xr_lim = 1.5 / (problem_n + 1);
     end
     set(ax, 'FontSize', 9);
     set(ax, 'XLim', [xl_lim, xr_lim]);

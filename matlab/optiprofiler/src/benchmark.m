@@ -71,6 +71,12 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %      solvers. For more information of performance and data profiles, see
 %      [1]_, [2]_, [5]_. For that of log-ratio profiles, see [4]_, [6]_.
 %
+%   3. A solver must call `fun`, `cub` and `ceq` in the process in which it was
+%      called, because every call is recorded. A call from a worker of a
+%      parallel pool (`parfor`, `parfeval`, or an option such as `UseParallel`)
+%      is refused, and the run counts as failed. Use the option `n_jobs` to use
+%      several processors.
+%
 %   %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
 %   Options:
@@ -203,11 +209,13 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %       - n_jobs: the number of parallel jobs to run the test. Default is a
 %         conservative number of workers, chosen as about half of the
 %         available workers (at least 2 when more than one worker is
-%         available). With `n_jobs` equal to 1 the problems are solved
-%         sequentially and the Parallel Computing Toolbox is not used. When
-%         the toolbox is not installed, or cannot be used (for example
-%         because no licence can be checked out), the problems are solved
-%         sequentially as well, with a warning.
+%         available). If no parallel pool is open, it is at most one for each
+%         2 GB of available memory where the system tells it (on Linux and
+%         Windows), because a worker takes almost as much. With `n_jobs`
+%         equal to 1 the problems are solved sequentially and the Parallel
+%         Computing Toolbox is not used. When the toolbox is not installed, or
+%         cannot be used (for example because no licence can be checked out),
+%         the problems are solved sequentially as well, with a warning.
 %       - normalized_scores: whether to normalize the scores of the solvers by
 %         the maximum score of the solvers. Default is true.
 %       - project_x0: whether to project the initial point to the feasible set.
@@ -416,8 +424,8 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         linear transformation in the 'linearly_transformed' feature. More
 %         specifically, the condition number of the linear transformation will
 %         be 2 ^ sqrt(condition_factor * n / 2) for dimension n >= 2.
-%         In dimension 1 it is 1. Default is 0. This describes the existing
-%         transformation; it does not change its matrix or random stream.
+%         In dimension 1 it is 1, and the variable is multiplied by
+%         2 ^ sqrt(condition_factor / 8). Default is 0.
 %       - nan_rate: the probability that the evaluation of the objective
 %         function will return NaN in the 'random_nan' feature. Default is
 %         0.05.
@@ -607,8 +615,11 @@ function [solver_scores, profile_scores, curves] = benchmark(varargin)
 %         to exclude any problem.
 %       - problem_names: the names of the problems to be selected. It should
 %         be a cell array of strings or chars, or a string array, whose
-%         elements are the names. Default is not to select any problem by
-%         name but by the options above.
+%         elements are the names. The options above apply to these problems as
+%         well (with the default `ptype` and `maxdim`, for example, only
+%         unconstrained problems of dimension 1 and 2 are kept); a warning
+%         lists the names that select no problem. Default is not to select any
+%         problem by name but by the options above.
 %
 %       You may also pass an instance of the class Problem by the option
 %
@@ -1012,7 +1023,10 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
     end
     % Set default values for the unspecified options.
     problem_options = getDefaultProblemOptions(problem_options);
-    [profile_options, full_feature_stamp] = getDefaultProfileOptions(solvers, feature, profile_options);
+    [profile_options, full_feature_stamp, n_jobs_reason] = getDefaultProfileOptions(solvers, feature, profile_options);
+    if ~isempty(n_jobs_reason) && ~is_load && ~exist('problem', 'var') && ~profile_options.(ProfileOptionKey.SILENT.value)
+        printOptiProfilerMessage('INFO', sprintf('We set `n_jobs` to %d, because %s.', profile_options.(ProfileOptionKey.N_JOBS.value), n_jobs_reason));
+    end
     primary_plan = [];
     reference_plan = [];
     if ~is_load
@@ -1189,8 +1203,9 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         path_readme_feature = fullfile(path_stamp, 'README.txt');
         try
             initReadme(path_readme_feature);
-            if ~isempty(path_hist_plots)
+            if ~isempty(path_hist_plots) && ~exist('problem', 'var')
                 % The summary PDFs are inside this folder, one per problem library; no file of that kind is written beside it.
+                % (A run on one problem has no such folder: its history plots are moved beside this file and listed then.)
                 if native_graphics
                     addToReadme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder. For each problem library, LIBRARY_history_plots_summary.pdf in this folder is the summary PDF of its combined history plots.');
                 else
@@ -1303,6 +1318,11 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
             printOptiProfilerMessage('WARNING', sprintf(['The initial point of the problem could not be projected onto the feasible region (option project_x0), ', ...
                 'so the solvers started from the initial point of the problem: %s'], projection_failure));
         end
+        if isstruct(result) && isfield(result, 'refused_evaluations')
+            warnUnrecordedEvaluations(reshape(result.refused_evaluations, 1, numel(solvers), []), ...
+                reshape(result.n_eval == 0 & ~result.solver_output_fallback, 1, numel(solvers), []), ...
+                sprintf('the problem "%s"', problem.name), solver_names);
+        end
         if profile_options.(ProfileOptionKey.SILENT.value) && ~profile_options.(ProfileOptionKey.SCORE_ONLY.value)
             appendReferenceHistoryDiagnostics(path_log, result, 'user', 'primary');
         end
@@ -1323,8 +1343,21 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         if ~isempty(path_hist_plots)
             % We move the history plots to the feature directory.
             try
+                moved = dir(path_hist_plots);
+                moved = sort({moved(~ismember({moved.name}, {'.', '..'})).name});
                 movefile(fullfile(path_hist_plots, '*'), path_stamp);
                 rmdir(path_hist_plots, 's');
+                for i_moved = 1:numel(moved)
+                    switch moved{i_moved}
+                        case 'raw'
+                            moved_description = 'Folder, containing the history plot without the cumulative minimum.';
+                        case 'cummin'
+                            moved_description = 'Folder, containing the history plot of the cumulative minimum.';
+                        otherwise
+                            moved_description = sprintf('File, the history plot of the problem ''%s''.', problem.name);
+                    end
+                    addToReadme(path_readme_feature, moved{i_moved}, moved_description);
+                end
                 if ~profile_options.(ProfileOptionKey.SILENT.value)
                     fprintf('\n');
                     printOptiProfilerMessage('INFO', sprintf('Detailed results stored in: %s', pathForLog(path_stamp)));
@@ -1443,6 +1476,11 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
         results_plibs = cell(1, numel(plibs));
         % The number of problems that the libraries select; an experiment without any is not kept.
         total_selected = 0;
+        % The names of the option `problem_names` that no library has offered so far.
+        names_left = {};
+        if isfield(problem_options, ProblemOptionKey.PROBLEM_NAMES.value)
+            names_left = unique(reshape(cellstr(problem_options.(ProblemOptionKey.PROBLEM_NAMES.value)), 1, []), 'stable');
+        end
         if ~isempty(eval_report), eval_report.startNumerical(); end
         for i_plib = 1:numel(plibs)
             plib = plibs{i_plib};
@@ -1475,7 +1513,7 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
 
             % Solve all the problems from the current problem library with the specified options and
             % get the computation results.
-            [results_plib, n_selected] = solveAllProblems(solvers, library, feature, problem_options, profile_options, true, path_hist_plots_plib, eval_report, 'primary', primary_plan, feature_context, explicit_selection);
+            [results_plib, n_selected, names_left] = solveAllProblems(solvers, library, feature, problem_options, profile_options, true, path_hist_plots_plib, eval_report, 'primary', primary_plan, feature_context, explicit_selection, names_left, i_plib == numel(plibs));
             total_selected = total_selected + n_selected;
 
             % If there are no problems selected or solved, skip the rest of the code, print a message,
@@ -1667,6 +1705,8 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 end
             end
             n_problems_solved = size(results_plib.fun_histories, 1);
+            plot_profile_options = profile_options;
+            plot_profile_options.history_file_names = optiprofiler_internal.distinctHistoryFileNames(results_plib.problem_names);
             for i_problem = 1:n_problems_solved
                 problem_name = results_plib.problem_names{i_problem};
                 problem_type = results_plib.problem_types{i_problem};
@@ -1685,9 +1725,9 @@ function [solver_scores, profile_scores, curves] = benchmarkImpl(eval_report, va
                 fun_history = fun_history(:, :, 1:own_length);
                 maxcv_history = maxcv_history(:, :, 1:own_length);
                 if isempty(eval_report)
-                    exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, profile_options, path_hist_plots_plib);
+                    exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, plot_profile_options, path_hist_plots_plib);
                 else
-                    [render_status,presentation] = exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, profile_options, path_hist_plots_plib);
+                    [render_status,presentation] = exportHist(problem_name, problem_type, problem_dim, solver_names, solvers_success, fun_history, maxcv_history, fun_inits, maxcv_inits, n_eval, plot_profile_options, path_hist_plots_plib);
                     eval_report.captureHistoryPresentation(presentation, results_plib.plib, problem_name, 'primary');
                     eval_report.recordRendering(render_status, struct('library', results_plib.plib, 'name', problem_name));
                 end

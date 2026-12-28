@@ -46,6 +46,16 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
     valid = all(isfinite(keys), 2);
     time_stamp_files = time_stamp_files(valid);
     keys = keys(valid, :);
+    % An experiment that is also reached through a symbolic link is one experiment: its real folder is
+    % the key, and the path without a link is preferred.
+    folders = {time_stamp_files.folder};
+    real_folders = cellfun(@realFolder, folders, 'UniformOutput', false);
+    [~, direct_first] = sort(~strcmp(real_folders, folders));
+    markers = fullfile(real_folders, {time_stamp_files.name});
+    [~, first] = unique(markers(direct_first), 'stable');
+    kept = sort(direct_first(first));
+    time_stamp_files = time_stamp_files(kept);
+    keys = keys(kept, :);
     if isempty(time_stamp_files)
         error("MATLAB:loadResults:NoTimeStamps", "No saved experiment matching '%s' was found in '%s'. The search is limited to 5 levels of subdirectories. The search location is the current working directory joined with benchmark_id; savepath only sets where new results are written.", load_value, search_path);
     end
@@ -137,7 +147,7 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
         results_plib = results_plibs{i_plib};
         results_plib = truncate_problems(results_plib, problem_options);
         if isfield(results_plib, 'results_plib_plain')
-            results_plib.results_plib_plain = truncate_problems(results_plib.results_plib_plain, problem_options);
+            results_plib.results_plib_plain = truncate_problems(results_plib.results_plib_plain, problem_options, results_plib.problem_names);
         end
         results_plibs{i_plib} = results_plib;
     end
@@ -225,6 +235,22 @@ function [results_plibs, profile_options, problem_options] = loadResults(problem
         warning("MATLAB:loadResults:NoProblemSelected", "No problem is selected to load by the given options, so no profile is drawn and no experiment is written. Please check your options and try again.");
         results_plibs = {};
         return;
+    end
+
+    if isfield(problem_options, ProblemOptionKey.PROBLEM_NAMES.value) && ~isempty(problem_options.(ProblemOptionKey.PROBLEM_NAMES.value))
+        given = unique(reshape(cellstr(problem_options.(ProblemOptionKey.PROBLEM_NAMES.value)), 1, []), 'stable');
+        names_left = given;
+        if isfield(problem_options, ProblemOptionKey.EXCLUDELIST.value)
+            names_left = setdiff(names_left, cellstr(problem_options.(ProblemOptionKey.EXCLUDELIST.value)), 'stable');
+        end
+        for i_plib = 1:size(results_plibs, 2)
+            if ~isempty(results_plibs{i_plib})
+                names_left = setdiff(names_left, results_plibs{i_plib}.problem_names, 'stable');
+            end
+        end
+        if ~isempty(names_left)
+            printOptiProfilerMessage('WARNING', unselectedNamesMessage(names_left, numel(given), 'the loaded experiment has for'));
+        end
     end
 
     % Backfill the unspecified problem-selection options from the saved metadata
@@ -315,6 +341,18 @@ function problem_options = backfill_numeric_option(problem_options, valid_plibs,
     end
 end
 
+function folder = realFolder(folder)
+    % The folder without symbolic links. Without Java, the folder as it is given.
+
+    % The first use of Java in a session makes MATLAB turn off one of its own warnings.
+    warning_state = warning;
+    restore_warnings = onCleanup(@() warning(warning_state)); %#ok<NASGU>
+    try
+        folder = char(java.io.File(folder).getCanonicalPath());
+    catch
+    end
+end
+
 function files = search_in_dir(current_path, pattern, max_depth, current_depth, files)
     % Recursive function to search for files with a specified pattern within a limited directory depth.
 
@@ -396,8 +434,11 @@ function results_plib = truncate_solvers(results_plib, solvers_to_load)
     end
 end
 
-function results_plib = truncate_problems(results_plib, problem_options)
-    % Truncate the loaded data by the 'problem_options' field.
+function results_plib = truncate_problems(results_plib, problem_options, kept_names)
+    % Truncate the loaded data by the 'problem_options' field. The results of the plain feature keep the
+    % problems KEPT_NAMES, those that the experiment keeps. They cannot be filtered by themselves: a
+    % feature can change the type of a problem and the numbers of its constraints (a rotation turns bounds
+    % into linear constraints), and a filter would then drop the baseline of problems that stay.
     p_to_load = true(size(results_plib.problem_names));
 
     if isfield(problem_options, ProblemOptionKey.PTYPE.value)
@@ -530,6 +571,10 @@ function results_plib = truncate_problems(results_plib, problem_options)
                 p_to_load(i) = false;
             end
         end
+    end
+
+    if nargin > 2
+        p_to_load = ismember(results_plib.problem_names, kept_names);
     end
 
     % Truncate the loaded data.
