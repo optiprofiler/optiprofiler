@@ -156,6 +156,14 @@ accept the bound-constrained signature ``solver(fun, x0, xl, xu)``.
     ``SPECAN`` alone, so a selection that includes these problems can take hours. While you try things out, leave
     them out with, for example,
     ``excludelist=['SPECAN', 'FBRAIN3LS', 'FBRAIN2LS', 'VESUVIALS', 'VESUVIOLS', 'VESUVIOULS']``.
+    Above dimension 10 there are more: the eight problems ``DIAMON2DLS``, ``DMN15102LS``, ``DMN15332LS``,
+    ``DMN37142LS`` (dimension 66) and ``DIAMON3DLS``, ``DMN15103LS``, ``DMN15333LS``, ``DMN37143LS`` (dimension 99)
+    need more than half a minute to be loaded and about 2 s for each evaluation, so that one run of a solver that uses
+    its whole budget takes 16 to 25 hours. Exclude them from selections with ``maxdim`` 66 or more unless you mean to
+    wait for them.
+
+    A few problems of S2MPJ with constraints are not the CUTEst problems of the same names; see
+    :ref:`s2mpj_differences`.
 
 For the deterministic noisy variant from Moré and Wild's benchmarking model,
 set ``noise_mode='deterministic'``. If ``n_runs`` is not provided, OptiProfiler
@@ -175,9 +183,51 @@ usual. As in the other examples, the call goes under ``if __name__ == '__main__'
         noise_map='chebyshev',
     )
 
-By default, ``n_jobs`` is set conservatively to about half of the available
-workers instead of all workers. For the most reproducible timing experiments,
-set ``n_jobs`` explicitly, for example ``n_jobs=1`` for sequential runs.
+By default, ``n_jobs`` is about half of the processors that the process may use,
+which can be fewer than the machine has, for example in a batch job or a
+container. On Linux it is also at most one job for each 0.5 GB of available
+memory. For the most reproducible timing experiments, set ``n_jobs``
+explicitly, for example ``n_jobs=1`` for sequential runs.
+
+Benchmarks that are called from several threads of one process run one after the
+other; a call that has waited for ten seconds says so. A solver that calls
+``benchmark`` itself, for example to tune its parameters, has to do so in the
+thread in which it was called: in a new thread, that call would wait for the
+benchmark that waits for the solver.
+
+.. _py_solver_evaluations:
+
+The evaluations of a solver
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Each evaluation that a solver asks for calls the objective function of the
+problem once. The history records the value from which the value for the solver
+was made; if your function returns a different value each time, for example
+because it runs a simulation, the history therefore holds what the solver saw.
+A few things cost more:
+
+- With ``'quantized'`` and ``ground_truth=False``, the solver and the history use
+  values at different points, so the function is called twice.
+- A nonlinear constraint function is called once when the solver asks for it, and
+  once more with each evaluation of the objective, to record the violation.
+  ``'unrelaxable_constraints'`` needs one more call to see whether the constraints
+  hold.
+- In a ``'custom'`` feature, your own functions add the calls that they make.
+
+OptiProfiler counts and records every call of the functions that it gives to a
+solver. A solver must therefore call them in the process in which it was called,
+and not in other processes: with ``multiprocessing`` or ``joblib``, an option such
+as ``workers=2`` in SciPy, or a child process that enforces a time limit. Such a
+call ends in an ``EvaluationElsewhereError``, and the run counts as failed;
+otherwise the missing evaluations would make the solver look much better than it
+is. To use several processors, let the benchmark solve several problems at once
+with ``n_jobs``. To limit the time of a solver, look at the clock in its own
+process, for example in a function of yours that calls ``fun``.
+
+A solver may call these functions from several threads, for example with a
+``ThreadPoolExecutor`` or with ``workers=pool.map`` for a thread pool in SciPy. The
+calls are then served one after the other, so this does not save time. When the
+solver has returned, its threads can evaluate no more.
 
 .. _py_composing_features:
 
@@ -210,9 +260,10 @@ Order matters for features that move the query point as well. With
 is first snapped to the mesh by the last stage, then mapped through the linear
 transformation, and snapped again by the first stage before the original
 objective is evaluated. For this chain, an objective query reads the original
-objective once at ``snap(A @ snap(x))`` for the value the solver observes and
-once more for the scoring reference recorded in the history; each constraint
-channel behaves the same way. That count is a property of this chain of lazy
+objective once, at ``snap(A @ snap(x))``: the value the solver observes and the
+scoring reference recorded in the history are at the same point. With
+``ground_truth=False`` the reference is read at ``A @ x``, a second read; each
+constraint channel behaves the same way. That count is a property of this chain of lazy
 point maps and linear transport, not a general promise. The general rule is
 only that a composition performs no unused or exponentially repeated reads:
 each stage reads its predecessor exactly as its operation requires, so chains
@@ -256,7 +307,10 @@ The rules are:
 - Value changes (``noisy``, ``truncated``, ``random_nan``,
   ``nonquantifiable_constraints``) affect what solvers observe, never the
   scoring reference recorded in the histories. ``permuted`` and
-  ``linearly_transformed`` transport both. ``perturbed_x0`` only moves the
+  ``linearly_transformed`` transport both. The transformation has the condition
+  number ``2**sqrt(condition_factor * n / 2)``; a problem of one variable has no
+  conditioning, and its variable is multiplied by
+  ``2**sqrt(condition_factor / 8)``. ``perturbed_x0`` only moves the
   initial point. ``quantized`` with ``ground_truth=False`` snaps observations
   only; with ``ground_truth=True`` the inherited reference objective and
   nonlinear constraints are read at the snapped point as well, while bounds and

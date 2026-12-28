@@ -1,5 +1,5 @@
 import numpy as np
-from .recording import initialize_recording_state, record_fun_and_maxcv
+from .recording import initialize_recording_state, record_fun_and_maxcv, recorded_query
 from .validation import normalize_integer
 from scipy.linalg import qr
 import copyreg
@@ -19,6 +19,13 @@ from .feature_definitions import is_stochastic as _stage_is_stochastic
 from .feature_definitions import retains_reference as _stage_retains_reference
 from .experiment import STRATEGY_COMPOSED, select_execution_strategy
 from .legacy_compat import LegacyObject, historical_effective_options
+
+
+def _restore_marked_problem(cls, home):
+    """What another process gets of the problem of a run: nothing but the mark, by which it refuses to evaluate."""
+    instance = object.__new__(cls)
+    instance._home = home
+    return instance
 
 
 def _restore_featured_problem(cls, state=None):
@@ -641,7 +648,13 @@ class _StageRuntime:
             # so cond(A) is 2**sqrt(condition_factor * n / 2) for n >= 2.
             # Orthogonal rotation does not change the singular values; n=1 has cond(A)=1.
             log_condition_number = np.sqrt(self._options[FeatureOption.CONDITION_FACTOR] * problem.n / 2)
-            power = np.linspace(-log_condition_number/2, log_condition_number/2, problem.n)
+            if problem.n == 1:
+                # There is no conditioning to set, but the variable is scaled: by definition with the
+                # largest factor of the range, 2**sqrt(condition_factor / 8), as MATLAB has always done.
+                # (One point of linspace is the first end in NumPy and the last end in MATLAB.)
+                power = np.array([log_condition_number/2])
+            else:
+                power = np.linspace(-log_condition_number/2, log_condition_number/2, problem.n)
             with np.errstate(over='ignore', invalid='ignore'):
                 A = np.diag(2**power) @ q.T
                 inv = q @ np.diag(2**(-power))
@@ -931,34 +944,41 @@ class _StageRuntime:
             Modified objective function value.
         """
 
+        return self.observe_fun(x, seed, problem, n_eval)[0]
+
+    # The three methods below return what a solver observes and, beside it, the value of the
+    # problem at `x` from which the observation was made: this is the value that the histories
+    # record, so it is not computed a second time. It is None if the problem was not evaluated
+    # at `x` (the feature 'quantized' evaluates it at another point).
+    def observe_fun(self, x, seed, problem, n_eval):
         if self._name == FeatureName.QUANTIZED:
-            return problem.fun(self._quantize_point(x))
-        f = problem.fun(x)
+            return problem.fun(self._quantize_point(x)), None
+        base = f = problem.fun(x)
         if self._name == FeatureName.CUSTOM:
             if FeatureOption.MOD_FUN in self._options:
                 rng_custom = self.get_default_rng(seed, f, *x, n_eval)
-                return self._options[FeatureOption.MOD_FUN](x, rng_custom, problem)
+                return self._options[FeatureOption.MOD_FUN](x, rng_custom, problem), base
             else:
-                return f
+                return f, base
         elif self._name == FeatureName.NOISY:
             noise = self._compute_noise(x, seed, n_eval, f)
-            return self._apply_noise(f, noise)
+            return self._apply_noise(f, noise), base
         elif self._name == FeatureName.RANDOM_NAN:
-            return self._random_nan_scalar(f, x, seed, n_eval)
+            return self._random_nan_scalar(f, x, seed, n_eval), base
         elif self._name == FeatureName.TRUNCATED:
-            return self._truncate_scalar(f, x, seed, n_eval)
+            return self._truncate_scalar(f, x, seed, n_eval), base
         elif self._name == FeatureName.UNRELAXABLE_CONSTRAINTS:
             _, maxcv_bounds, maxcv_linear, maxcv_nonlinear = problem._maxcv(x)
             if self._options[FeatureOption.UNRELAXABLE_BOUNDS] and maxcv_bounds > 0.0:
-                return np.inf
+                return np.inf, base
             elif self._options[FeatureOption.UNRELAXABLE_LINEAR_CONSTRAINTS] and maxcv_linear > 0.0:
-                return np.inf
+                return np.inf, base
             elif self._options[FeatureOption.UNRELAXABLE_NONLINEAR_CONSTRAINTS] and maxcv_nonlinear > 0.0:
-                return np.inf
+                return np.inf, base
             else:
-                return f
+                return f, base
         else:
-            return f
+            return f, base
 
     def modifier_cub(self, x, seed, problem, n_eval_cub):
         """
@@ -984,31 +1004,36 @@ class _StageRuntime:
             Modified values of the nonlinear inequality constraints.
         """
 
+        return self.observe_cub(x, seed, problem, n_eval_cub)[0]
+
+    def observe_cub(self, x, seed, problem, n_eval_cub):
         if self._name == FeatureName.QUANTIZED:
-            return problem.cub(self._quantize_point(x))
+            return problem.cub(self._quantize_point(x)), None
         cub = problem.cub(x)
+        # The helpers of the value features change their argument in place.
+        base = cub.copy()
         if cub.size == 0:
-            return cub
+            return cub, base
         elif self._name == FeatureName.CUSTOM:
             if FeatureOption.MOD_CUB in self._options:
                 rng_custom = self.get_default_rng(seed, *cub, *x, n_eval_cub)
-                return self._options[FeatureOption.MOD_CUB](x, rng_custom, problem)
+                return self._options[FeatureOption.MOD_CUB](x, rng_custom, problem), base
             else:
-                return cub
+                return cub, base
         elif self._name == FeatureName.NOISY:
             # Similar to the case in the modifier_fun method.
             noise = self._compute_noise(x, seed, n_eval_cub, cub, cub.size)
-            return self._apply_noise(cub, noise)
+            return self._apply_noise(cub, noise), base
         elif self._name == FeatureName.RANDOM_NAN:
             # Similar to the case in the modifier_fun method.
-            return self._random_nan_vector(cub, x, seed, n_eval_cub)
+            return self._random_nan_vector(cub, x, seed, n_eval_cub), base
         elif self._name == FeatureName.TRUNCATED:
             # Similar to the case in the modifier_fun method.
-            return self._truncate_vector(cub, x, seed, n_eval_cub)
+            return self._truncate_vector(cub, x, seed, n_eval_cub), base
         elif self._name == FeatureName.NONQUANTIFIABLE_CONSTRAINTS:
-            return self._nonquantifiable_cub(cub)
+            return self._nonquantifiable_cub(cub), base
         else:
-            return cub
+            return cub, base
 
     def modifier_ceq(self, x, seed, problem, n_eval_ceq):
         """
@@ -1034,31 +1059,36 @@ class _StageRuntime:
             Modified values of the nonlinear equality constraints.
         """
 
+        return self.observe_ceq(x, seed, problem, n_eval_ceq)[0]
+
+    def observe_ceq(self, x, seed, problem, n_eval_ceq):
         if self._name == FeatureName.QUANTIZED:
-            return problem.ceq(self._quantize_point(x))
+            return problem.ceq(self._quantize_point(x)), None
         ceq = problem.ceq(x)
+        # The helpers of the value features change their argument in place.
+        base = ceq.copy()
         if ceq.size == 0:
-            return ceq
+            return ceq, base
         elif self._name == FeatureName.CUSTOM:
             if FeatureOption.MOD_CEQ in self._options:
                 rng_custom = self.get_default_rng(seed, *ceq, *x, n_eval_ceq)
-                return self._options[FeatureOption.MOD_CEQ](x, rng_custom, problem)
+                return self._options[FeatureOption.MOD_CEQ](x, rng_custom, problem), base
             else:
-                return ceq
+                return ceq, base
         elif self._name == FeatureName.NOISY:
             # Similar to the case in the modifier_fun method.
             noise = self._compute_noise(x, seed, n_eval_ceq, ceq, ceq.size)
-            return self._apply_noise(ceq, noise)
+            return self._apply_noise(ceq, noise), base
         elif self._name == FeatureName.RANDOM_NAN:
             # Similar to the case in the modifier_fun method.
-            return self._random_nan_vector(ceq, x, seed, n_eval_ceq)
+            return self._random_nan_vector(ceq, x, seed, n_eval_ceq), base
         elif self._name == FeatureName.TRUNCATED:
             # Similar to the case in the modifier_fun method.
-            return self._truncate_vector(ceq, x, seed, n_eval_ceq)
+            return self._truncate_vector(ceq, x, seed, n_eval_ceq), base
         elif self._name == FeatureName.NONQUANTIFIABLE_CONSTRAINTS:
-            return self._nonquantifiable_ceq(ceq)
+            return self._nonquantifiable_ceq(ceq), base
         else:
-            return ceq
+            return ceq, base
 
     # The value helpers below hold the arithmetic of the value features. The
     # modifiers above apply them to a value they evaluated themselves; the
@@ -1377,7 +1407,9 @@ class Feature:
         Finite real scalar in [0, 1] for the 'random_nan' feature.
     rotated, condition_factor : optional
         Options of 'linearly_transformed'; ``condition_factor`` is a finite,
-        nonnegative real scalar.
+        nonnegative real scalar. The condition number of the transformation is
+        ``2**sqrt(condition_factor * n / 2)`` for dimension n >= 2; for n = 1
+        the variable is multiplied by ``2**sqrt(condition_factor / 8)``.
     unrelaxable_bounds, unrelaxable_linear_constraints, unrelaxable_nonlinear_constraints : bool, optional
         Options of the 'unrelaxable_constraints' feature.
     mesh_size, mesh_type, ground_truth : optional
@@ -3345,6 +3377,12 @@ class FeaturedProblem(Problem):
         ``pickle.loads`` return an object without any state, silently, and
         ``copy.deepcopy`` a copy whose callback kept a second, half-built one.
         """
+        if self.__dict__.get('_home') is not None:
+            # A solver sends its functions to another process, or copies them. The copy has to refuse
+            # every evaluation (see `recorded_run`), so it gets the mark only. The functions of the
+            # problem would be useless there, and a process that cannot import them, such as those
+            # of a custom library, would never answer the pool of the solver.
+            return _restore_marked_problem, (type(self), self._home)
         return _restore_featured_problem, (type(self),), self.__getstate__()
 
     def __setstate__(self, state):
@@ -3529,6 +3567,7 @@ class FeaturedProblem(Problem):
             raise ValueError(f'The argument `x` for method `{method}` in problem must have size {self.n}.')
         return x
 
+    @recorded_query
     def fun(self, x):
         """
         Evaluate the objective function.
@@ -3563,14 +3602,15 @@ class FeaturedProblem(Problem):
 
         # Evaluate the modified the objective function value according to the feature and return the
         # modified value.
-        f = self._runtime.modifier_fun(A @ x + b, self._seed, self._problem, self.n_eval_fun)
+        f, f_true = self._runtime.observe_fun(A @ x + b, self._seed, self._problem, self.n_eval_fun)
         self._last_fun = f
 
         # If the feature is 'quantized' and the option ``ground_truth'' is set to true, the
-        # truth is f. Otherwise, evaluate the objective function.
+        # truth is f. Otherwise it is the value of the original objective function, which the
+        # feature has computed already unless it evaluated the function at another point.
         if self._runtime.name == 'quantized' and self._runtime.options[FeatureOption.GROUND_TRUTH]:
             f_true = f
-        else:
+        elif f_true is None:
             f_true = super().fun(A @ x + b)
 
         # We should not store the modified value because the performance of an optimization solver
@@ -3579,6 +3619,7 @@ class FeaturedProblem(Problem):
 
         return f
 
+    @recorded_query
     def cub(self, x, record_hist=True):
         """
         Evaluate the nonlinear constraints ``cub(x) <= 0``.
@@ -3618,7 +3659,7 @@ class FeaturedProblem(Problem):
         A, b = self._runtime.modifier_affine(self._seed, self._problem)[:2]
 
         # Evaluate the modified nonlinear inequality constraints and store the results.
-        c = self._runtime.modifier_cub(A @ x + b, self._seed, self._problem, len(self._cub_hist))
+        c, c_true = self._runtime.observe_cub(A @ x + b, self._seed, self._problem, len(self._cub_hist))
         self._last_cub = c
 
         # Record the history of the nonlinear inequality constraints only when `record_hist` is true.
@@ -3627,12 +3668,13 @@ class FeaturedProblem(Problem):
             # truth is c. Otherwise, evaluate the nonlinear inequality constraints.
             if self._runtime.name == 'quantized' and self._runtime.options[FeatureOption.GROUND_TRUTH]:
                 c_true = c
-            else:
+            elif c_true is None:
                 c_true = super().cub(A @ x + b)
             self._cub_hist.append(c_true)
 
         return c
 
+    @recorded_query
     def ceq(self, x, record_hist=True):
         """
         Evaluate the nonlinear constraints ``ceq(x) == 0``.
@@ -3672,7 +3714,7 @@ class FeaturedProblem(Problem):
         A, b = self._runtime.modifier_affine(self._seed, self._problem)[:2]
 
         # Evaluate the modified nonlinear equality constraints and store the results.
-        c = self._runtime.modifier_ceq(A @ x + b, self._seed, self._problem, len(self._ceq_hist))
+        c, c_true = self._runtime.observe_ceq(A @ x + b, self._seed, self._problem, len(self._ceq_hist))
         self._last_ceq = c
 
         # Record the history of the nonlinear equality constraints only when `record_hist` is true.
@@ -3681,7 +3723,7 @@ class FeaturedProblem(Problem):
             # truth is c. Otherwise, evaluate the nonlinear equality constraints.
             if self._runtime.name == 'quantized' and self._runtime.options[FeatureOption.GROUND_TRUTH]:
                 c_true = c
-            else:
+            elif c_true is None:
                 c_true = super().ceq(A @ x + b)
             self._ceq_hist.append(c_true)
 
@@ -3959,7 +4001,14 @@ def _begin_featured_query(owner, channel):
                  'ceq': 'nonlinear equality constraint'}[channel]
         # `benchmark` reports a run that ends this way apart from the failures of a solver.
         owner._evaluation_limit_reached = True
-        raise StopIteration(f'The number of the {label} evaluations has reached '
-                            f'{2 * owner._max_eval} (two times the maximum function evaluations).')
+        message = (f'The number of the {label} evaluations has reached '
+                   f'{2 * owner._max_eval} (two times the maximum function evaluations).')
+        # Python takes a StopIteration raised inside `map` for the end of the points: a solver that
+        # evaluates `list(map(fun, points))` gets a shorter list, goes on, and would never stop.
+        refused = owner.__dict__.setdefault('_refused_channels', [])
+        if channel in refused:
+            raise RuntimeError(message)
+        refused.append(channel)
+        raise StopIteration(message)
     setattr(owner, real_count, getattr(owner, real_count) + 1)
     return getattr(owner, 'n_eval_' + channel) < owner._max_eval

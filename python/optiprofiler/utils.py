@@ -333,6 +333,17 @@ def shorten_log_message(message: object, max_length: int = 180) -> str:
     return short_message
 
 
+def unselected_names_message(names, n_given, source='any selected problem library offers with'):
+    """
+    The warning about names of the option `problem_names` that select no problem.
+    """
+    shown = ', '.join(names[:10]) + (f' and {len(names) - 10} more' if len(names) > 10 else '')
+    return (f'{len(names)} of the {n_given} names given by the option problem_names '
+            f'{"is" if len(names) == 1 else "are"} not among the problems that {source} the other options of this '
+            f'call: {shown}. Check the spelling; ptype, mindim, maxdim and the options about the numbers of '
+            'constraints apply to named problems too.')
+
+
 def show_versions():
     """
     Display useful system and dependency information.
@@ -361,6 +372,26 @@ def show_versions():
 
 
 
+
+
+class _ForeignRecordFilter(logging.Filter):
+    """
+    Keep the records of this package, and those of others from a given level on.
+
+    The benchmark logs through the root logger and lowers its level to INFO for its own
+    messages. Without this filter the INFO records of every other library appear between
+    them (or alone, with ``silent=True``): of a solver that reports its iterations through
+    `logging`, or of the font subsetting of Matplotlib, thousands of lines for each run
+    with ``pdf.fonttype`` 42.
+    """
+
+    def __init__(self, level=logging.WARNING):
+        super().__init__()
+        self._foreign_level = level
+
+    def filter(self, record):
+        # The adapters of the problem libraries are named optiprofiler_NAME or _optiprofiler_NAME.
+        return record.name.lstrip('_').startswith('optiprofiler') or record.levelno >= self._foreign_level
 
 
 def setup_main_process_logging(log_file=None, level=logging.INFO):
@@ -404,6 +435,9 @@ def setup_main_process_logging(log_file=None, level=logging.INFO):
 
     listener._root_logging_state = (original_handlers, original_level)
     qh = QueueHandler(log_queue)
+    # The records that the caller would see without the benchmark: those from the level of
+    # the root logger on, which is WARNING unless the caller has changed it.
+    qh.addFilter(_ForeignRecordFilter(original_level or logging.WARNING))
     root.handlers[:] = [qh]
     root.setLevel(level)
 
@@ -428,6 +462,7 @@ def setup_worker_logging(log_queue, level=logging.INFO):
     root.handlers[:] = []
     root.setLevel(level)
     qh = QueueHandler(log_queue)
+    qh.addFilter(_ForeignRecordFilter())
     root.addHandler(qh)
 
 
@@ -481,8 +516,10 @@ def _get_deps_info():
     """
     deps = [
         'optiprofiler',
+        'h5py',
         'matplotlib',
         'numpy',
+        'pandas',
         'pypdf',
         'scipy',
         'setuptools',

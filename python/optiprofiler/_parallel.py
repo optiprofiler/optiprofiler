@@ -72,6 +72,9 @@ class WorkerArgumentPickler(ForkingPickler):
 
 
 MANAGER_STOP_SECONDS = 5
+# Windows cannot wait for more than 63 processes at once, and a pool refuses to start more than
+# these. The default number of jobs exceeds it on a machine with more than 123 processors.
+MAX_WINDOWS_WORKERS = 61
 
 
 def install_close_once(connection):
@@ -122,7 +125,10 @@ def run_tasks(function, args, n_jobs, initializer, initargs):
     if not args:
         return []
     # Eager startup must not create idle interpreters for a small selection.
-    executor = ProcessPoolExecutor(max_workers=min(n_jobs, len(args)), mp_context=worker_context(),
+    n_workers = min(n_jobs, len(args))
+    if sys.platform == 'win32':
+        n_workers = min(n_workers, MAX_WINDOWS_WORKERS)
+    executor = ProcessPoolExecutor(max_workers=n_workers, mp_context=worker_context(),
                                    initializer=initializer, initargs=initargs)
     # Eager startup lets the manager observe every worker sentinel before a
     # task can kill a newly spawned worker. Python 3.8 already starts eagerly.

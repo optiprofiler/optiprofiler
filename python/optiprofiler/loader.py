@@ -1,6 +1,7 @@
+import io
 import os
 import re
-import glob
+import fnmatch
 import datetime
 import json
 import numpy as np
@@ -13,7 +14,7 @@ import stat
 import uuid
 from typing import Dict, List, Any, Tuple, Optional, Union, Callable
 from pathlib import Path
-from optiprofiler.utils import ProfileOption, ProblemOption, log_path, print_log_message
+from optiprofiler.utils import ProfileOption, ProblemOption, log_path, print_log_message, unselected_names_message
 
 
 def _parse_experiment_time_stamp(value):
@@ -33,22 +34,26 @@ def search_in_dir(current_path: str, pattern: str, max_depth: int, current_depth
     if current_depth > max_depth:
         return files  # Stop searching deeper
     
-    # Get files in the current directory matching the pattern
-    matched_files = glob.glob(os.path.join(current_path, pattern))
-    for file_path in matched_files:
-        if os.path.isfile(file_path):
+    # The names are compared with the pattern one by one. A pattern joined to the path (glob) would
+    # also read the path as a pattern, and a folder such as "results [v1]" would match nothing.
+    try:
+        items = os.listdir(current_path)
+    except OSError:
+        # A folder that cannot be read holds nothing that could be loaded; it must not end the search.
+        return files
+    for item in items:
+        file_path = os.path.join(current_path, item)
+        if fnmatch.fnmatchcase(item, pattern) and os.path.isfile(file_path):
             file_info = {
-                'name': os.path.basename(file_path),
-                'folder': os.path.dirname(file_path),
+                'name': item,
+                'folder': current_path,
             }
             files.append(file_info)
     
-    # Get all subdirectories in the current directory
-    for item in os.listdir(current_path):
+    # Search the subdirectories.
+    for item in items:
         item_path = os.path.join(current_path, item)
-        # Skip '.' and '..' directories
-        if os.path.isdir(item_path) and item != '.' and item != '..':
-            # Recursively search in the subdirectory
+        if os.path.isdir(item_path):
             files = search_in_dir(item_path, pattern, max_depth, current_depth + 1, files)
     
     return files
@@ -133,8 +138,15 @@ def truncate_solvers(results_plib: Dict[str, Any], solvers_to_load: List[int]) -
     return results_plib
 
 
-def truncate_problems(results_plib: Dict[str, Any], problem_options: Dict[str, Any]) -> Dict[str, Any]:
-    """Truncate the loaded data by the 'problem_options' field."""
+def truncate_problems(results_plib: Dict[str, Any], problem_options: Dict[str, Any], kept_names=None) -> Dict[str, Any]:
+    """
+    Truncate the loaded data by the 'problem_options' field.
+
+    The results of the plain feature keep the problems `kept_names`, those that the experiment keeps.
+    They cannot be filtered by themselves: a feature can change the type of a problem and the numbers of its
+    constraints (a rotation turns bounds into linear constraints), and a filter would then drop the baseline of
+    problems that stay in the experiment.
+    """
     # Create a copy to avoid modifying the original
     results_plib = results_plib.copy()
     
@@ -247,6 +259,9 @@ def truncate_problems(results_plib: Dict[str, Any], problem_options: Dict[str, A
             if name in problem_options[ProblemOption.EXCLUDELIST.value]:
                 p_to_load[i] = False
     
+    if kept_names is not None:
+        p_to_load = np.array([name in kept_names for name in results_plib['problem_names']], dtype=bool)
+
     # Apply the mask to truncate the data
     p_to_load = np.where(p_to_load)[0]  # Convert boolean mask to indices
     
@@ -579,7 +594,9 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
         pattern = 'time_stamp_*.txt'
     else:
         pattern = f'time_stamp_{load_value}.txt'
-    candidates = []
+    # An experiment that is also reached through a symbolic link is one experiment: its real folder
+    # is the key, and the path without a link is preferred.
+    found = {}
     entries = search_in_dir(search_path, pattern, 5, 0, []) if os.path.isdir(search_path) else []
     for entry in entries:
         try:
@@ -587,7 +604,10 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
         except ValueError:
             continue
         if os.path.isfile(os.path.join(entry['folder'], 'data_for_loading.h5')):
-            candidates.append((key, entry['folder'], entry['name'][11:-4]))
+            real_folder = os.path.realpath(entry['folder'])
+            if real_folder not in found or os.path.abspath(entry['folder']) == real_folder:
+                found[real_folder] = (key, entry['folder'], entry['name'][11:-4])
+    candidates = list(found.values())
     if not candidates:
         raise FileNotFoundError(f"No saved experiment matching '{load_value}' was found in '{search_path}'. "
                                 "The search is limited to 5 levels of subdirectories. "
@@ -676,7 +696,15 @@ def load_results(problem_options: Dict[str, Any], profile_options: Dict[str, Any
     for i, results_plib in enumerate(results_plibs):
         results_plibs[i] = truncate_problems(results_plib, problem_options)
         if 'results_plib_plain' in results_plib:
-            results_plibs[i]['results_plib_plain'] = truncate_problems(results_plib['results_plib_plain'], problem_options)
+            results_plibs[i]['results_plib_plain'] = truncate_problems(
+                results_plib['results_plib_plain'], problem_options, set(results_plibs[i]['problem_names']))
+    if ProblemOption.PROBLEM_NAMES.value in problem_options:
+        retained = {name for results_plib in results_plibs for name in results_plib['problem_names']}
+        excluded = set(problem_options.get(ProblemOption.EXCLUDELIST.value, []))
+        given = list(dict.fromkeys(problem_options[ProblemOption.PROBLEM_NAMES.value]))
+        names_left = [name for name in given if name not in retained and name not in excluded]
+        if names_left and retained:
+            print_log_message('WARNING', unselected_names_message(names_left, len(given), 'the loaded experiment has for'))
     # A library left without any selected problem is not part of the loaded
     # selection; if none is left, the empty selection is handled below.
     results_plibs = [results_plib for results_plib in results_plibs if len(results_plib['problem_names']) > 0]
@@ -835,8 +863,23 @@ def save_results_to_h5(results_plibs: List[Dict[str, Any]], file_path: str) -> N
 
 
 def _write_results_to_h5(results_plibs, file_path):
-    """Serialize the existing archive schema into an unpublished file."""
-    with h5py.File(file_path, 'w') as f:
+    """
+    Serialize the existing archive schema into an unpublished file.
+
+    HDF5 builds the archive in memory, and Python writes the finished bytes. When HDF5 writes the
+    file itself and the disk is full (or a quota or a limit of the file size is reached), it
+    can end the process with a segmentation fault instead of an error (seen with h5py 3.16 and
+    HDF5 2.0), and the user would not learn why the results are lost.
+    """
+    archive = io.BytesIO()
+    _write_results_to_h5_file(results_plibs, archive)
+    with open(file_path, 'wb') as stream:
+        stream.write(archive.getbuffer())
+
+
+def _write_results_to_h5_file(results_plibs, file):
+    """Write the archive to a file or a file-like object with HDF5."""
+    with h5py.File(file, 'w') as f:
         # Save each problem library
         for i, plib in enumerate(results_plibs):
             plib_group = f.create_group(f'plib_{i}')

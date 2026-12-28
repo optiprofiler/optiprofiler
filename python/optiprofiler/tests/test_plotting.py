@@ -119,6 +119,16 @@ class TestDataTicks:
         ticks, labels = data_ticks(10.0, False)
         assert len(ticks) > 0
 
+    @pytest.mark.parametrize('last, step', [(5, 1), (6, 2), (10, 2), (11, 5), (25, 5), (37, 10), (74, 20), (250, 50), (366, 100), (12345, 5000)])
+    def test_linear_ticks_are_round(self, last, step):
+        # They were 18, 37, 56, 74 for 74. The same table as in MATLAB: TestRoundTicks.m.
+        expected = list(range(0, last + 1, step))
+        for function, first in ((data_ticks, []), (perf_ticks, [1])):
+            ticks, labels = function(last + 0.7, False)
+            wanted = first + [tick for tick in expected if tick > 1] if first else expected
+            assert list(ticks) == wanted and labels == [str(tick) for tick in wanted]
+            assert len(ticks) <= 7
+
     def test_linear_medium(self):
         ticks, labels = data_ticks(3.0, False)
         assert len(ticks) > 0

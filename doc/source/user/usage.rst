@@ -119,7 +119,8 @@ values without noise. Each problem is solved ``n_runs`` times with different noi
 (``solver1_solver2_fminsearch_u_2_5_noisy_0.001_mixed_gaussian_<timestamp>``), and files as in
 :ref:`Example 1 <example1>`. More details on the options can be found in the :ref:`benchmark <matbenchmark>`
 function documentation. Start each experiment from a new ``options`` struct, as here: a field left over from an
-earlier call is still an option of the next one.
+earlier call is still an option of the next one. A few problems of S2MPJ with constraints are not the CUTEst
+problems of the same names; see :ref:`s2mpj_differences`.
 
 For the deterministic noisy variant from Moré and Wild's benchmarking model,
 set ``options.noise_mode = 'deterministic'``. If ``options.n_runs`` is not
@@ -149,6 +150,36 @@ not be checked out may crash or hang when MATLAB exits, after ``benchmark`` has
 written all its results; this happens without OptiProfiler too (seen with
 R2024b and, less often, R2026a). In batch jobs on such a machine, set
 ``options.n_jobs = 1``.
+
+.. _mat_solver_evaluations:
+
+The evaluations of a solver
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Each evaluation that a solver asks for calls the objective function of the
+problem once. The history records the value from which the value for the solver
+was made; if your function returns a different value each time, for example
+because it runs a simulation, the history therefore holds what the solver saw.
+A few things cost more:
+
+- With ``'quantized'`` and ``ground_truth`` false, the solver and the history use
+  values at different points, so the function is called twice.
+- A nonlinear constraint function is called once when the solver asks for it, and
+  once more with each evaluation of the objective, to record the violation.
+  ``'unrelaxable_constraints'`` needs one more call to see whether the constraints
+  hold.
+- In a ``'custom'`` feature, your own functions add the calls that they make.
+
+OptiProfiler counts and records every call of the functions that it gives to a
+solver. A solver must therefore call them in the MATLAB process in which it was
+called, and not on the workers of a parallel pool: with ``parfor``, ``parfeval``
+or an option such as ``UseParallel``. Such a call ends in the error
+``OptiProfiler:EvaluationElsewhere``, and the run counts as failed; otherwise the
+missing evaluations would make the solver look much better than it is. A
+``parfor`` that stays in the process of the solver, because there is no pool or
+because the benchmark itself solves the problems in parallel, does no harm. To
+use several processors, let the benchmark solve several problems at once with
+``options.n_jobs``.
 
 
 Example 3: useful option **load**
@@ -321,6 +352,9 @@ options ``perturbation_level``, ``noise_level``, ``condition_factor``,
 ``mesh_size``, ``nan_rate`` and ``significant_digits`` must be finite real
 scalars within their documented bounds; MATLAB stores them as double, and an
 integer-class value must be exactly representable as double.
+``condition_factor`` gives ``linearly_transformed`` the condition number
+``2^sqrt(condition_factor*n/2)``; a problem of one variable has no conditioning,
+and its variable is multiplied by ``2^sqrt(condition_factor/8)``.
 ``perturbation_level`` is a nonnegative scalar: MATLAB has no coordinatewise
 vector amplitudes. Logical options accept ``true``/``false`` or numeric 0/1 and
 are stored as logical. Text choices such as ``mesh_type`` are lowercase and

@@ -11,7 +11,8 @@ import logging
 import threading
 import time
 import warnings
-from contextlib import redirect_stderr, redirect_stdout
+import zlib
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
@@ -28,10 +29,11 @@ from .opclasses import Feature, Problem, FeaturedProblem, _check_problem_constra
 from .plib_config import _resolve_plib_options
 from .problem_libraries import _copy_problem_library_options, _normalize_selected_problem_names, load_problem_library, resolve_problem_library
 from .problem_libraries import _initialize_problem_library_worker, _problem_library_worker_package
-from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, log_path, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix, write_printed_log_messages
+from .recording import is_refused_evaluation, recorded_run
+from .utils import DEFAULT_LOG_LINE_WIDTH, FeatureName, ProfileOption, FeatureOption, ProblemOption, get_logger, log_path, print_log_message, record_printed_log_messages, setup_main_process_logging, setup_worker_logging, shorten_log_message, format_log_prefix, unselected_names_message, write_printed_log_messages
 from .loader import load_results, save_results_to_h5, save_options
 from .profile_utils import (check_validity_problem_options, check_validity_profile_options,
-                            check_post_load_profile_options, get_default_problem_options,
+                            check_post_load_profile_options, default_n_jobs, get_default_problem_options,
                             get_default_profile_options, create_stamp, merge_pdfs_with_pypdf,
                             write_report, init_readme, add_to_readme, add_note_to_readme, _get_default_feature_stamp)
 from .scoring import (compute_merit_values, process_results, compute_scores,
@@ -134,6 +136,29 @@ def _append_quantized_truth_note(feature, is_load, path_report, path_readme):
 
 
 _ABORT_LISTENER_TIMEOUT = 5.0
+
+# The standard streams, the warning filters, the logging configuration and the
+# settings of Matplotlib belong to the whole process, and a benchmark changes all
+# of them while it runs. Benchmarks called from several threads take turns: at the
+# same time, each would restore what it found, for example the closed null device
+# of another one as `sys.stdout`.
+_BENCHMARK_LOCK = threading.RLock()
+_WAITING_NOTICE_SECONDS = 10.0
+
+
+@contextmanager
+def _one_benchmark_at_a_time():
+    if not _BENCHMARK_LOCK.acquire(timeout=_WAITING_NOTICE_SECONDS):
+        # Through the logger, because the other benchmark may have redirected the standard streams.
+        get_logger(__name__).warning(
+            f'A call of benchmark in the thread "{threading.current_thread().name}" waits for another benchmark of this process '
+            'to end, because they run one after the other. A solver that calls benchmark itself has to do so in the thread '
+            'in which it was called; in a new thread, the call waits for the benchmark that waits for the solver.')
+        _BENCHMARK_LOCK.acquire()
+    try:
+        yield
+    finally:
+        _BENCHMARK_LOCK.release()
 
 
 def _stop_listener_within(listener, timeout):
@@ -315,6 +340,11 @@ def _benchmark(
 
         All vectors and matrices mentioned above are `numpy.ndarray`.
 
+        A solver must call these functions in the process in which it was
+        called, because every call is recorded. A call from another process
+        (`multiprocessing`, or an option such as ``workers=2``) is refused,
+        and the run counts as failed. Use ``n_jobs`` to use several processors.
+
         If the ``load`` option is provided, solvers can be None,
         in which case data from a previous experiment will be loaded to generate profiles.
 
@@ -433,8 +463,9 @@ def _benchmark(
         The scaling factor of the condition number of the
         linear transformation in the 'linearly_transformed' feature. More
         specifically, the condition number of the linear transformation will
-        be ``2**sqrt(condition_factor * n / 2)`` for dimension n >= 2
-        (it is 1 when n = 1). Default is 0.
+        be ``2**sqrt(condition_factor * n / 2)`` for dimension n >= 2.
+        For n = 1 it is 1, and the variable is multiplied by
+        ``2**sqrt(condition_factor / 8)``. Default is 0.
     nan_rate : float, optional
         The probability that the evaluation of the objective
         function will return np.nan in the 'random_nan' feature. Default is
@@ -655,7 +686,8 @@ def _benchmark(
         by the profiles. Reaching the budget does not stop a solver: a
         further evaluation returns the last value obtained within the
         budget. A solver that still evaluates after two times the budget
-        is stopped by an exception (``StopIteration``) raised from the
+        is stopped by an exception (``StopIteration``, and ``RuntimeError``
+        if it goes on nevertheless) raised from the
         objective or constraint function. Unless the solver handles that
         exception and returns a point, the run then has no output: its
         history stands, the initial point is recorded in place of the
@@ -705,8 +737,9 @@ def _benchmark(
     n_jobs : int, optional
         The number of parallel jobs to run the test. Default is a
         conservative number of workers, chosen as about half of the
-        available workers (at least 2 when more than one worker is
-        available).
+        processors that the process may use (at least 2 when there is
+        more than one). On Linux, it is at most one for each 0.5 GB of
+        available memory. On Windows at most 61 workers are started.
     normalized_scores : bool, optional
         Whether to normalize the scores of the solvers by
         the maximum score of the solvers. Default is True.
@@ -974,8 +1007,11 @@ def _benchmark(
         exclude any problem.
     problem_names : list of str, optional
         The names of the problems to be selected. It should
-        be a list of strs. Default is not to select any
-        problem by name but by the options above.
+        be a list of strs. The options above apply to these problems as
+        well (with the default ``ptype`` and ``maxdim``, for example, only
+        unconstrained problems of dimension 1 and 2 are kept); a warning
+        lists the names that select no problem. Default is not to select
+        any problem by name but by the options above.
     problem : Problem, optional
         A problem to be benchmarked. It should be an instance of the
         class Problem. If it is provided, we will only run the test on this
@@ -996,7 +1032,17 @@ def _benchmark(
         tolerance no solver meets scores 0.
     curves : list of dict or None
         None with ``problem`` and when no problem is selected; otherwise
-        a list containing the curves of all the profiles. A profile at a tolerance
+        a list containing the curves of all the profiles, with one dict for each
+        tolerance: ``curves[k]['hist']`` holds the history-based profiles at the
+        tolerance ``10**(-(k + 1))`` and ``curves[k]['out']`` the output-based ones.
+        In each of them, ``['perf'][i][j]`` and ``['data'][i][j]`` are the
+        performance and the data profile of solver ``i`` in run ``j``, and
+        ``[i][-1]`` is the mean over the runs: a pair ``(x, y)`` of arrays that
+        describe a right-continuous step function (``matplotlib.pyplot.step(x, y,
+        where='post')`` draws it). With ``semilogx``, ``x`` is the plotted
+        coordinate, ``log2(r)`` for a performance ratio ``r`` and ``log2(1 + s)``
+        for ``s`` simplex gradients. With two solvers, ``['log_ratio'][i]`` holds the
+        positions and heights of the bars of solver ``i``. A profile at a tolerance
         no solver meets keeps None in place of its curves.
 
     Raises
@@ -1159,6 +1205,9 @@ def _benchmark(
     logging_resources = kwargs.pop('_logging_resources', {})
     logger = get_logger(__name__)
 
+    if 'solvers' in kwargs:
+        raise TypeError('The solvers are the first positional argument of benchmark and cannot be given by keyword: '
+                        'call benchmark([solver1, solver2], ...).')
     # Check whether solvers or 'load' option is given.
     if solvers is None and 'load' not in kwargs:
         raise ValueError('Either solvers or the \'load\' option must be given.')
@@ -1348,6 +1397,10 @@ def _benchmark(
 
     # Set default values for the unspecified options.
     problem_options = get_default_problem_options(problem_options)
+    if ProfileOption.N_JOBS not in profile_options and not is_load and not has_single_problem:
+        profile_options[ProfileOption.N_JOBS.value], reason = default_n_jobs()
+        if reason and not profile_options.get(ProfileOption.SILENT, False):
+            print_log_message('INFO', f'We set n_jobs to {profile_options[ProfileOption.N_JOBS]}, because {reason}.')
     profile_options = get_default_profile_options(solvers, feature, profile_options)
 
     # Resolve plugin-owned options before creating output directories or logging
@@ -1509,9 +1562,10 @@ def _benchmark(
         path_readme_feature = path_stamp / 'README.txt'
         try:
             init_readme(path_readme_feature)
-            if path_hist_plots is not None:
+            if path_hist_plots is not None and not has_single_problem:
                 # The summary PDFs are inside this folder, one per problem library; no file
-                # of that kind is written beside it.
+                # of that kind is written beside it. (A run on one problem has no such folder:
+                # its history plots are moved beside this file and listed then.)
                 add_to_readme(path_readme_feature, 'history_plots', 'Folder, containing combined history plots for each problem; raw-only and cumulative-minimum-only plots are stored in the raw and cummin subfolders of each problem-library folder. For each problem library, LIBRARY_history_plots_summary.pdf in this folder is the summary PDF of its combined history plots.')
             add_to_readme(path_readme_feature, 'test_log', 'Folder, containing log files and other useful experimental data.')
         except Exception as exc:
@@ -1579,6 +1633,9 @@ def _benchmark(
         if not profile_options[ProfileOption.SILENT]:
             _log_solver_aliases(logger, solver_names, profile_options_log[_SOLVER_LOG_NAMES_KEY])
         result = _solve_one_problem(solvers, problem, feature, primary_plan, problem.name, len(problem.name), profile_options_log, True, path_hist_plots)
+        _warn_about_unrecorded_evaluations(result.pop(_REFUSED_EVALUATIONS_KEY)[None],
+                                           ((result['n_eval'] == 0) & ~result['solver_output_fallback'])[None],
+                                           f'the problem "{problem.name}"', solver_names)
         if report is not None:
             # Retain completed raw observations even if a user merit callback
             # subsequently fails. Scoring failure is not solver failure.
@@ -1590,8 +1647,12 @@ def _benchmark(
         if not profile_options[ProfileOption.SCORE_ONLY]:
             # We move the history plots to the feature directory.
             try:
-                for file in path_hist_plots.iterdir():
+                for file in sorted(path_hist_plots.iterdir()):
                     shutil.move(file, path_stamp / file.name)
+                    add_to_readme(path_readme_feature, file.name, {
+                        'raw': 'Folder, containing the history plot without the cumulative minimum.',
+                        'cummin': 'Folder, containing the history plot of the cumulative minimum.',
+                    }.get(file.name, f"File, the history plot of the problem '{problem.name}'."))
                 shutil.rmtree(path_hist_plots)
                 if not profile_options[ProfileOption.SILENT]:
                     logger.info(f'Detailed results stored in: {log_path(path_stamp)}')
@@ -1714,6 +1775,8 @@ def _benchmark(
         # We will solve all the problems from all the problem libraries that user specified in the `problem_options`.
         # The number of problems that each library selects; an experiment without any is not kept.
         n_selected = []
+        # The names of the option `problem_names` that no library has offered so far.
+        names_left = list(dict.fromkeys(problem_options[ProblemOption.PROBLEM_NAMES]))
         plibs = problem_options[ProblemOption.PLIBS]
         results_plibs = []
         merit_failure = None
@@ -1738,6 +1801,7 @@ def _benchmark(
             try:
                 results_plib = _solve_all_problems(solvers, plib, feature, primary_plan, problem_options, profile_options, is_plot_parallel, path_hist_plots_plib, log_queue=log_queue, input_route=feature_input, feature_stamp_origin=feature_stamp_origin,
                                                   _selected=n_selected, _explicit_selection=explicit_selection,
+                                                  _names_left=names_left, _is_last_library=i == len(plibs) - 1,
                                                   **({'_report': report} if report is not None else {}))
             except UnguardedScriptError:
                 # The workers could not start (the script has no `if __name__ == '__main__':`
@@ -1955,6 +2019,7 @@ def _benchmark(
                 path_hist_plots_plib.mkdir(parents=True, exist_ok=True)
 
             n_problems_solved = len(results_plib['problem_names'])
+            plot_profile_options = {**profile_options, _HISTORY_FILE_NAMES_KEY: _distinct_history_file_names(results_plib['problem_names'])}
             for i_problem in range(n_problems_solved):
                 problem_name = results_plib['problem_names'][i_problem]
                 problem_type = results_plib['problem_types'][i_problem]
@@ -1978,7 +2043,7 @@ def _benchmark(
                 history_error = _draw_problem_history_plot(
                     problem_name, problem_type, problem_dim, profile_options['solver_names'],
                     solvers_success, fun_history, maxcv_history, fun_init, maxcv_init,
-                    n_eval, profile_options, path_hist_plots_plib,
+                    n_eval, plot_profile_options, path_hist_plots_plib,
                     **({'_prepared_capture': history_capture} if report is not None else {})
                 )
                 if report is not None:
@@ -2401,7 +2466,7 @@ def _build_profiles(
         if is_saving:
             try:
                 max_name_length = max(len(name) for name in problem_names_merged)
-                with open(path_report, 'a') as fid:
+                with open(path_report, 'a', encoding='utf-8') as fid:
                     fid.write('\n')
                     fid.write('## Problems among all the libraries that all the solvers failed to meet the convergence test for each tolerance and each run\n')
                     if np.any(solvers_all_diverge_hist) or np.any(solvers_all_diverge_out):
@@ -2590,7 +2655,7 @@ def _build_profiles(
     # ``report.txt`` is identical between the two implementations.
     if is_saving:
         try:
-            with open(path_report, 'a') as fid:
+            with open(path_report, 'a', encoding='utf-8') as fid:
                 fid.write('\n')
                 fid.write('## Scores of the solvers\n\n')
                 max_solver_name_length = max(len(name) for name in solver_names)
@@ -2644,48 +2709,49 @@ def benchmark(
 ) -> tuple[np.ndarray, np.ndarray | None, list[dict] | None]:
     """Run :func:`_benchmark` and always release its logging resources."""
     reject_worker_bootstrap_call()
-    logging_resources = {}
-    report_path = kwargs.pop('report_path', None)
-    report = None
-    if report_path is not None and report_path != '':
-        # Import lazily: an ordinary benchmark must not pay for reporting or
-        # acquire new output paths. The collector never reaches worker tasks.
-        from .eval_report import EvalReport
-        report = EvalReport(report_path, kwargs)
-    try:
-        with record_printed_log_messages():
-            result = _benchmark(
-                solvers,
-                _logging_resources=logging_resources,
-                **({'_eval_report': report} if report is not None else {}),
-                **kwargs,
-            )
-        # Stop the log listener thread before the report harvests artifacts:
-        # the receipt of test_log/log.txt must describe the flushed final file,
-        # not one the listener is still writing (a stale 0-byte receipt was
-        # observed on Windows). Closing is idempotent; the finally clause is
-        # the safety net for every other exit.
-        _close_logging_resources(logging_resources)
-        if report is not None:
-            report.finish()
-        return result
-    except BaseException as exc:
-        # Cleanup must not replace the original exception or wait forever on a
-        # log queue left locked by a terminated worker.
+    with _one_benchmark_at_a_time():
+        logging_resources = {}
+        report_path = kwargs.pop('report_path', None)
+        report = None
+        if report_path is not None and report_path != '':
+            # Import lazily: an ordinary benchmark must not pay for reporting or
+            # acquire new output paths. The collector never reaches worker tasks.
+            from .eval_report import EvalReport
+            report = EvalReport(report_path, kwargs)
         try:
-            _close_logging_resources(logging_resources, aborting=True)
-        except BaseException:
-            pass
-        if report is not None:
-            # A full disk or failed atomic rename during diagnostics must not
-            # replace the original numerical/configuration exception.
+            with record_printed_log_messages():
+                result = _benchmark(
+                    solvers,
+                    _logging_resources=logging_resources,
+                    **({'_eval_report': report} if report is not None else {}),
+                    **kwargs,
+                )
+            # Stop the log listener thread before the report harvests artifacts:
+            # the receipt of test_log/log.txt must describe the flushed final file,
+            # not one the listener is still writing (a stale 0-byte receipt was
+            # observed on Windows). Closing is idempotent; the finally clause is
+            # the safety net for every other exit.
+            _close_logging_resources(logging_resources)
+            if report is not None:
+                report.finish()
+            return result
+        except BaseException as exc:
+            # Cleanup must not replace the original exception or wait forever on a
+            # log queue left locked by a terminated worker.
             try:
-                report.finish(error=exc)
+                _close_logging_resources(logging_resources, aborting=True)
             except BaseException:
                 pass
-        raise
-    finally:
-        _close_logging_resources(logging_resources)
+            if report is not None:
+                # A full disk or failed atomic rename during diagnostics must not
+                # replace the original numerical/configuration exception.
+                try:
+                    report.finish(error=exc)
+                except BaseException:
+                    pass
+            raise
+        finally:
+            _close_logging_resources(logging_resources)
 
 
 def _resolve_benchmark_plib_options(problem_options):
@@ -2712,7 +2778,7 @@ def _resolve_benchmark_plib_options(problem_options):
     }
 
 
-def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, _report=None, _report_role='primary', input_route=None, feature_stamp_origin=None, _selected=None, _explicit_selection=None):
+def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_options, is_plot, path_hist_plots, log_queue=None, _report=None, _report_role='primary', input_route=None, feature_stamp_origin=None, _selected=None, _explicit_selection=None, _names_left=None, _is_last_library=False):
     """
     Solve all problems in plib satisfying problem_options using solvers in the solvers and stores the computing results.
     """
@@ -2782,6 +2848,9 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
             # Keep the caller's order (a set would make the archive, report and
             # history identities depend on the process hash seed).
             problem_names = list(dict.fromkeys(name for name in problem_names if name in selected_problem_names))
+            if _names_left is not None:
+                offered = set(selected_problem_names)
+                _names_left[:] = [name for name in _names_left if name not in offered]
         if exclude_list:
             problem_names = [name for name in problem_names if name not in exclude_list]
     except Exception as exc:
@@ -2790,6 +2859,12 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
             f'Error message: {shorten_log_message(exc)}'
         )
         raise
+
+    if _names_left and _is_last_library:
+        # Before the problems of the last library are solved: a misspelled name would otherwise
+        # show only as a number of problems that is too small. `silent` does not suppress it,
+        # because the results lack problems that the caller asked for.
+        logger.warning(unselected_names_message(_names_left, len(set(problem_options[ProblemOption.PROBLEM_NAMES]))))
 
     if _report is not None:
         _report.selection(plib, problem_names, provider=library_ref, role=_report_role)
@@ -2806,6 +2881,7 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
     max_eval_factor = profile_options[ProfileOption.MAX_EVAL_FACTOR]
     profile_options_log, solver_aliases_used = _with_solver_log_names(profile_options, len_problem_names)
     profile_options_log[_N_SELECTED_PROBLEMS_KEY] = n_problems
+    profile_options_log[_HISTORY_FILE_NAMES_KEY] = _distinct_history_file_names(problem_names)
     if _report is not None:
         profile_options_log['_eval_report_enabled'] = True
     if _explicit_selection and not library_ref.is_builtin:
@@ -2881,6 +2957,7 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
     # never the parent collector or extra raw history copies.
     completed_results = []
     selection_mismatches = []
+    refused_evaluations = []
     for result in results:
         if result is None:
             continue
@@ -2892,6 +2969,7 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
         mismatch = result.pop(_SELECTION_MISMATCH_KEY, None)
         if mismatch:
             selection_mismatches.append(f"{result['problem_name']} ({mismatch})")
+        refused_evaluations.append(result.pop(_REFUSED_EVALUATIONS_KEY))
         if _report is not None:
             _report.add_problem(result, plib, role=_report_role)
         completed_results.append(result)
@@ -2948,6 +3026,9 @@ def _solve_all_problems(solvers, plib, feature, plan, problem_options, profile_o
         r.get('solver_evaluation_limit_stop', np.zeros((n_solvers, n_runs), dtype=bool))
         for r in results
     ])
+    if _report_role == 'primary':
+        _warn_about_unrecorded_evaluations(np.array(refused_evaluations), (n_evals == 0) & ~solver_output_fallbacks,
+                                           f'the problems of "{plib}"', profile_options[ProfileOption.SOLVER_NAMES])
 
     if n_problems > 0:
         max_max_eval = int(np.ceil(max_eval_factor * np.max(problem_dims)))
@@ -3064,6 +3145,36 @@ def _solve_one_problem_wrapper(solvers, feature, plan, problem_name, len_problem
 # not bundled, and what a loaded problem does not satisfy of them (see `_selection_mismatch`).
 _EXPLICIT_SELECTION_KEY = '_explicit_selection'
 _SELECTION_MISMATCH_KEY = '_selection_mismatch'
+# The runs that ended because the solver evaluated where nothing can be recorded, in the result of a task.
+_REFUSED_EVALUATIONS_KEY = '_refused_evaluations'
+
+
+def _warn_about_unrecorded_evaluations(refused, unrecorded, where, solver_names):
+    """
+    One warning for the runs whose evaluations were refused, and one for those without any evaluation.
+
+    Both arrays of flags have the axes (problem, solver, run). `silent` does not suppress the
+    warnings: the message of the single run is not shown then, and the scores would be a riddle.
+    """
+    def describe(flags):
+        names = [solver_names[i] for i in np.flatnonzero(np.any(flags, axis=(0, 2)))]
+        return f'{int(np.sum(flags))} of the {flags.size} solver runs on {where}', ', '.join(names)
+
+    logger = get_logger(__name__)
+    if np.any(refused):
+        runs, names = describe(refused)
+        logger.warning(
+            f'{runs} called the functions of a problem in another process, or through a copy of them ({names}). Such '
+            'evaluations cannot be recorded, so OptiProfiler refuses them, and these runs count as failed. Let the solver '
+            'evaluate in its own process, and use the option n_jobs to use several processors.'
+        )
+    if np.any(unrecorded):
+        runs, names = describe(unrecorded)
+        logger.warning(
+            f'{runs} returned a point although no evaluation of the objective function was recorded ({names}). The '
+            'output-based profiles charge such a run a single evaluation. This also happens when a solver evaluates in '
+            'other processes, which OptiProfiler refuses, and catches the error.'
+        )
 _SELECTION_OPTIONS = (
     ProblemOption.PTYPE, ProblemOption.MINDIM, ProblemOption.MAXDIM, ProblemOption.MINB, ProblemOption.MAXB,
     ProblemOption.MINLCON, ProblemOption.MAXLCON, ProblemOption.MINNLCON, ProblemOption.MAXNLCON,
@@ -3103,10 +3214,36 @@ def _selection_mismatch(problem, selection):
     return ', '.join(reasons)
 
 
-def _safe_history_pdf_file_name(problem_name):
+def _safe_history_pdf_file_name(problem_name, distinct=False):
     # A report lists these files: a credential in a name must not reach it through the path.
     name = credential_free_name(str(problem_name))
-    return re.sub(r'^[-_]+', '', re.sub(r'[-_]+', '_', re.sub(r'[^a-zA-Z0-9\-_]', '', name.replace(' ', '_')))) + '.pdf'
+    stem = re.sub(r'^[-_]+', '', re.sub(r'[-_]+', '_', re.sub(r'[^a-zA-Z0-9\-_]', '', name.replace(' ', '_'))))
+    if distinct or not stem:
+        # The name is reduced to ASCII letters, digits and underscores. If nothing is left, or if
+        # another problem is left with the same name, a checksum of the whole name is added.
+        stem = f"{stem or 'problem'}_{zlib.crc32(str(problem_name).encode('utf-8', 'surrogatepass')):08x}"
+    return stem + '.pdf'
+
+
+# The file names of the history plots of a library that differ from `_safe_history_pdf_file_name`.
+_HISTORY_FILE_NAMES_KEY = '_history_file_names'
+
+
+def _distinct_history_file_names(problem_names):
+    """
+    The history plots whose file name needs a checksum, as a dict from problem name to file name.
+
+    Two problems of a library can be left with the same file name ("P.1" and "P1", or two
+    Chinese names), and one would overwrite the plots of the other. Names that differ in the
+    case of a letter only are the same file on Windows and macOS.
+    """
+    problem_names = list(dict.fromkeys(problem_names))
+    count = {}
+    for name in problem_names:
+        key = _safe_history_pdf_file_name(name).lower()
+        count[key] = count.get(key, 0) + 1
+    return {name: _safe_history_pdf_file_name(name, distinct=True) for name in problem_names
+            if count[_safe_history_pdf_file_name(name).lower()] > 1}
 
 
 def _format_feature_title(feature_name, profile_context):
@@ -3211,7 +3348,7 @@ def _export_problem_history_plots(problem_name, problem_type, problem_dim, solve
     processed_solver_names = [format_profile_text(name, profile_context) for name in solver_names]
 
     path_hist_plots = Path(path_hist_plots)
-    pdf_file_name = _safe_history_pdf_file_name(problem_name)
+    pdf_file_name = profile_options.get(_HISTORY_FILE_NAMES_KEY, {}).get(problem_name) or _safe_history_pdf_file_name(problem_name)
     outputs = [
         (path_hist_plots / pdf_file_name, 'combined'),
         (path_hist_plots / 'raw' / pdf_file_name, 'raw'),
@@ -3275,6 +3412,21 @@ def _check_history_memory(problem, problem_name, n_solvers, n_runs, max_eval, pr
             f'option max_eval_factor or n_runs, or select fewer or smaller problems.')
 
 
+def _wrong_point_message(x, n):
+    """What a solver returned, if it is not a point, a vector of `n` numbers; None otherwise."""
+    try:
+        shape = np.asarray(x, dtype=float).shape
+    except (TypeError, ValueError):
+        shape = None
+    if shape == (n,):
+        return None
+    if shape is None or not isinstance(x, (np.ndarray, list, tuple)):
+        what = f'an object of type {type(x).__name__}'
+    else:
+        what = f'an array of shape {shape}'
+    return f'the solver returned {what} instead of its point, a vector of {n} numbers.'
+
+
 def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_problem_names, profile_options, is_plot, path_hist_plots):
     """
     Solve a given problem.
@@ -3334,6 +3486,7 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
     # evaluation at two times the budget; the report lists them apart from the failures of
     # a solver.
     solver_evaluation_limit_stops = np.full((n_solvers, n_runs), False)
+    refused_evaluations = np.full((n_solvers, n_runs), False)
     reference_history_failures = []
 
     # The number of real runs for each solver, which is determined by feature and solver_isrand.
@@ -3353,7 +3506,12 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
 
             # Construct the featured problem.
             real_seed = (23333 * profile_options[ProfileOption.SEED] + 211 * i_run) % (2**32)
-            featured_problem = FeaturedProblem(problem, feature, max_eval, real_seed)
+            # The start is evaluated here. As during the run of the solver, the warnings of the
+            # functions of the problem (an overflow in NumPy, for example) are not shown: they
+            # would reach the standard error stream, even with `silent`.
+            with warnings.catch_warnings():
+                warnings.filterwarnings('ignore')
+                featured_problem = FeaturedProblem(problem, feature, max_eval, real_seed)
 
             # Save the problem information.
             problem_type = featured_problem.ptype
@@ -3382,16 +3540,18 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                 reference_target(reference, profile_options[ProfileOption.MERIT_FUN],
                                  maxcv_inits[i_run], problem_name, i_run + 1)
 
-            # Define a function to call the solver.
+            # Define a function to call the solver. Its functions answer only during this call, in this
+            # process: evaluations elsewhere would be missing in the history.
             def call_solver():
-                if problem_type == 'u':
-                    return solvers[i_solver](featured_problem.fun, featured_problem.x0)
-                elif problem_type == 'b':
-                    return solvers[i_solver](featured_problem.fun, featured_problem.x0, featured_problem.xl, featured_problem.xu)
-                elif problem_type == 'l':
-                    return solvers[i_solver](featured_problem.fun, featured_problem.x0, featured_problem.xl, featured_problem.xu, featured_problem.aub, featured_problem.bub, featured_problem.aeq, featured_problem.beq)
-                elif problem_type == 'n':
-                    return solvers[i_solver](featured_problem.fun, featured_problem.x0, featured_problem.xl, featured_problem.xu, featured_problem.aub, featured_problem.bub, featured_problem.aeq, featured_problem.beq, featured_problem.cub, featured_problem.ceq)              
+                with recorded_run(featured_problem):
+                    if problem_type == 'u':
+                        return solvers[i_solver](featured_problem.fun, featured_problem.x0)
+                    elif problem_type == 'b':
+                        return solvers[i_solver](featured_problem.fun, featured_problem.x0, featured_problem.xl, featured_problem.xu)
+                    elif problem_type == 'l':
+                        return solvers[i_solver](featured_problem.fun, featured_problem.x0, featured_problem.xl, featured_problem.xu, featured_problem.aub, featured_problem.bub, featured_problem.aeq, featured_problem.beq)
+                    elif problem_type == 'n':
+                        return solvers[i_solver](featured_problem.fun, featured_problem.x0, featured_problem.xl, featured_problem.xu, featured_problem.aub, featured_problem.bub, featured_problem.aeq, featured_problem.beq, featured_problem.cub, featured_problem.ceq)              
 
             # Solve the problem with the solver.
             #
@@ -3442,7 +3602,11 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                         else:
                             with open(os.devnull, 'w') as devnull, redirect_stdout(devnull), redirect_stderr(devnull):
                                 x = call_solver()
-                    except Exception as exc:
+                    except (Exception, SystemExit) as exc:
+                        # A solver that calls sys.exit() has failed like one that raises an
+                        # error; SystemExit is not an Exception and would end the script of the
+                        # user, without a message, and lose the results of all other runs.
+                        #
                         # Mark this (solver, run) as abnormally terminated;
                         # ``x`` keeps its pre-assigned ``featured_problem.x0``
                         # value and the fallback flag will also be set
@@ -3451,6 +3615,7 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                         solver_output_fallbacks[i_solver, i_run] = True
                         solver_evaluation_limit_stops[i_solver, i_run] = bool(
                             getattr(featured_problem, '_evaluation_limit_reached', False))
+                        refused_evaluations[i_solver, i_run] = is_refused_evaluation(exc)
                         if profile_options[ProfileOption.SOLVER_VERBOSE] >= 1:
                             if solver_evaluation_limit_stops[i_solver, i_run]:
                                 # Not a failure of the solver, and not worth a warning for each run:
@@ -3463,7 +3628,8 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                             else:
                                 logger.warning(
                                     f'An error occurred while solving {problem_name} with {solver_log_names[i_solver]} '
-                                    f'(run {i_run + 1}/{real_n_runs[i_solver]}): {_shorten_log_message(exc)}'
+                                    f'(run {i_run + 1}/{real_n_runs[i_solver]}): '
+                                    + (f'The solver called sys.exit({exc.code!r}).' if isinstance(exc, SystemExit) else _shorten_log_message(exc))
                                 )
 
                     # Mirror MATLAB's ``if isempty(x)`` guard: when the
@@ -3553,7 +3719,7 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                     if profile_options[ProfileOption.SOLVER_VERBOSE] >= 1:
                         logger.warning(
                             f'An error occurred while processing the solution of {problem_name} from {solver_log_names[i_solver]} '
-                            f'(run {i_run + 1}/{real_n_runs[i_solver]}): {_shorten_log_message(exc)}'
+                            f'(run {i_run + 1}/{real_n_runs[i_solver]}): {_wrong_point_message(x, featured_problem.n) or _shorten_log_message(exc)}'
                         )
             n_eval[i_solver, i_run] = featured_problem.n_eval_fun
             failure = getattr(featured_problem, '_reference_history_failure', None)
@@ -3587,6 +3753,7 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
                 solver_abnormal_terminations[i_solver, j] = solver_abnormal_terminations[i_solver, 0]
                 solver_output_fallbacks[i_solver, j] = solver_output_fallbacks[i_solver, 0]
                 solver_evaluation_limit_stops[i_solver, j] = solver_evaluation_limit_stops[i_solver, 0]
+                refused_evaluations[i_solver, j] = refused_evaluations[i_solver, 0]
 
     # Complete fun_inits / maxcv_inits when real_n_runs[i_solver] < n_runs
     # for *every* solver (which forces real_n_runs[i_solver] == 1 for all
@@ -3630,6 +3797,7 @@ def _solve_one_problem(solvers, problem, feature, plan, problem_name, len_proble
         'solver_output_fallback': solver_output_fallbacks,
         'solver_evaluation_limit_stop': solver_evaluation_limit_stops,
     }
+    result[_REFUSED_EVALUATIONS_KEY] = refused_evaluations
     if profile_options.get('_eval_report_enabled', False):
         result['eval_report_metadata'] = {
             'real_n_runs': real_n_runs.tolist(),

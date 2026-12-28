@@ -10,6 +10,7 @@ from matplotlib.lines import Line2D
 from pypdf import PdfWriter
 
 
+from ._resources import available_memory, usable_processors
 from .problem_libraries import list_problem_libraries, resolve_problem_library
 from .experiment import validate_n_runs
 from . import scoring
@@ -68,14 +69,41 @@ def _finite_real(value):
     return number if np.isfinite(number) else None
 
 
+# What a worker takes on small problems is about 0.2 GB; this leaves room for larger ones.
+_MEMORY_OF_A_WORKER = 0.5e9
+
+
 def _get_conservative_default_n_jobs():
     """
     Get a conservative default number of parallel jobs.
     """
-    n_workers = os.cpu_count() or 1
-    if n_workers <= 1:
-        return 1
-    return max(2, n_workers // 2)
+    return default_n_jobs()[0]
+
+
+def default_n_jobs():
+    """
+    The default number of parallel jobs, and what has made it smaller than usual (None if nothing).
+
+    It is about half of the processors that this process may use: a batch system or a container
+    often gives it a few processors of a large machine, and a worker for half of the machine
+    would then share each of them with many others. Where the system tells the available memory,
+    there is at most one worker for each 0.5 GB of it, so that the default does not exhaust the
+    memory of a small container or of a shared machine.
+    """
+    def conservative(n_processors):
+        return 1 if n_processors <= 1 else max(2, n_processors // 2)
+
+    n_machine = os.cpu_count() or 1
+    n_processors = usable_processors()
+    n_jobs = conservative(n_processors)
+    reasons = []
+    if n_jobs < conservative(n_machine):
+        reasons.append(f'this process may use {n_processors} of the {n_machine} processors')
+    memory = available_memory()
+    if memory is not None and memory // _MEMORY_OF_A_WORKER < n_jobs:
+        n_jobs = max(1, int(memory // _MEMORY_OF_A_WORKER))
+        reasons.append(f'{memory / 1e9:.1f} GB of memory are available')
+    return n_jobs, ' and '.join(reasons) or None
 
 
 def check_validity_problem_options(problem_options, require_available=True):
@@ -207,6 +235,15 @@ def check_validity_profile_options(solvers, profile_options):
     """
     Check the validity of the profile options.
     """
+    # The checks below normalize the elements of a list in place: they work on a copy, not on the
+    # list of the caller.
+    for key, value in profile_options.items():
+        if type(value) is list:
+            profile_options[key] = list(value)
+    # An array with an RGB triplet in each row is a list of colors.
+    for key in (ProfileOption.LINE_COLORS, ProfileOption.BAR_COLORS):
+        if isinstance(profile_options.get(key), np.ndarray) and profile_options[key].ndim == 2:
+            profile_options[key] = [tuple(row) for row in profile_options[key].tolist()]
     if ProfileOption.PLOT_OPTIONS in profile_options:
         from .plot_options import normalize_plot_options
         profile_options[ProfileOption.PLOT_OPTIONS] = normalize_plot_options(profile_options[ProfileOption.PLOT_OPTIONS])
@@ -226,7 +263,7 @@ def check_validity_profile_options(solvers, profile_options):
             raise TypeError(f'Option {ProfileOption.BENCHMARK_ID} must be a string.')
         if len(profile_options[ProfileOption.BENCHMARK_ID]) == 0:
             raise ValueError(f'Option {ProfileOption.BENCHMARK_ID} cannot be an empty string.')
-        if not re.match(r'^[a-zA-Z0-9_.-]+$', profile_options[ProfileOption.BENCHMARK_ID]):
+        if not re.fullmatch(r'[a-zA-Z0-9_.-]+', profile_options[ProfileOption.BENCHMARK_ID]):
             raise ValueError(f"Option {ProfileOption.BENCHMARK_ID} should be a string satisfying the strict file name requirements (only containing letters, numbers, underscores, hyphens, and dots).")
         # The option names a folder inside `savepath` ("." is `savepath` itself). A file system
         # does not take a name of more than 255 characters.
@@ -268,7 +305,7 @@ def check_validity_profile_options(solvers, profile_options):
             raise TypeError(f'Option {ProfileOption.FEATURE_STAMP} must be a string.')
         if len(profile_options[ProfileOption.FEATURE_STAMP]) == 0:
             raise ValueError(f'Option {ProfileOption.FEATURE_STAMP} cannot be an empty string.')
-        if not re.match(r'^[a-zA-Z0-9_.-]+$', profile_options[ProfileOption.FEATURE_STAMP]):
+        if not re.fullmatch(r'[a-zA-Z0-9_.-]+', profile_options[ProfileOption.FEATURE_STAMP]):
             raise ValueError(f"Option {ProfileOption.FEATURE_STAMP} should be a string satisfying the strict file name requirements (only containing letters, numbers, underscores, hyphens, and dots).")
 
     if ProfileOption.ERRORBAR_TYPE in profile_options:
@@ -765,7 +802,7 @@ def write_report(profile_options, results_plibs, path_report, path_readme_log):
     if profile_options[ProfileOption.SCORE_ONLY]:
         return
     try:
-        with open(path_report, 'w') as fid:
+        with open(path_report, 'w', encoding='utf-8') as fid:
             fid.write("# Report file for the current experiment\n\n")
             fid.write("This report file is generated by OptiProfiler <www.optprof.com>\n\n")
             fid.write("## Summary of the experiment\n\n")
@@ -928,7 +965,7 @@ def init_readme(path_readme):
     type_width = 8
     gap = 2
     try:
-        with open(path_readme, 'w') as f:
+        with open(path_readme, 'w', encoding='utf-8') as f:
             f.write("# Content of this folder\n\n")
             header = f"{'File/Folder Name':<{name_width}}{' ' * gap}{'Type':<{type_width}}{' ' * gap}{'Description'}\n"
             f.write(header)
@@ -988,14 +1025,14 @@ def add_to_readme(path_readme, filename, description):
         # goes above the notes, so that the table stays in one piece.
         content = ''
         if os.path.exists(path_readme):
-            with open(path_readme, 'r') as f:
+            with open(path_readme, 'r', encoding='utf-8') as f:
                 content = f.read()
         position = content.find(_README_NOTES)
         if position < 0:
-            with open(path_readme, 'a') as f:
+            with open(path_readme, 'a', encoding='utf-8') as f:
                 f.write(entry)
         else:
-            with open(path_readme, 'w') as f:
+            with open(path_readme, 'w', encoding='utf-8') as f:
                 f.write(content[:position] + entry + content[position:])
     except Exception:
         pass
@@ -1012,9 +1049,9 @@ def add_note_to_readme(path_readme, note):
     try:
         content = ''
         if os.path.exists(path_readme):
-            with open(path_readme, 'r') as f:
+            with open(path_readme, 'r', encoding='utf-8') as f:
                 content = f.read()
-        with open(path_readme, 'a') as f:
+        with open(path_readme, 'a', encoding='utf-8') as f:
             if _README_NOTES not in content:
                 f.write(_README_NOTES)
             f.write('\n' + note + '\n')

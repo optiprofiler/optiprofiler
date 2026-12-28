@@ -17,7 +17,7 @@ example, the solvers of the first example of the :ref:`Python user guide
 
     solver_scores, profile_scores, curves = benchmark(
         [bfgs, powell],
-        plibs=['s2mpj'], ptype='u', mindim=1, maxdim=10,
+        plibs=['s2mpj'], ptype='u', mindim=1, maxdim=2,
         score_only=True,
         report_path='evaluation/eval_report.json',
     )
@@ -65,7 +65,7 @@ MATLAB
 The equivalent options-struct field preserves MATLAB's three outputs::
 
     options = struct('plibs', {{'s2mpj'}}, 'ptype', 'u', ...
-        'mindim', 1, 'maxdim', 10, 'score_only', true);
+        'mindim', 1, 'maxdim', 2, 'score_only', true);
     options.report_path = 'evaluation/eval_report.json';
     [scores, profile_scores, curves] = benchmark({@solver_a, @solver_b}, options);
 

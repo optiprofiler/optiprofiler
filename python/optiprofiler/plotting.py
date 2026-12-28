@@ -614,6 +614,19 @@ def _format_tick_value(value):
     return f'{value:.2f}'.rstrip('0').rstrip('.')
 
 
+def _round_ticks(last):
+    """
+    The multiples of 1, 2 or 5 times a power of ten from 0 to `last`, with at most five steps.
+
+    `last` is at least 5. The same rule as in MATLAB's roundTicks.
+    """
+    power = 1
+    while last > 25 * power:
+        power *= 10
+    step = next(k * power for k in (1, 2, 5) if last <= 5 * k * power)
+    return np.arange(0, last // step + 1) * step
+
+
 def perf_ticks(ratio_cut_perf, is_semilogx):
     """
     Generate ticks and tick labels for performance profiles.
@@ -635,10 +648,9 @@ def perf_ticks(ratio_cut_perf, is_semilogx):
         tick_labels = [_format_tick_value(2 ** t) for t in ticks]
     else:
         if ratio_cut_perf >= 5:
-            max_power = int(np.floor(ratio_cut_perf))
-            ticks = np.linspace(1, max_power, 5)
-            ticks[1:-1] = np.round(ticks[1:-1])
-            ticks = np.unique(ticks)
+            # The axis begins at 1.
+            ticks = _round_ticks(np.floor(ratio_cut_perf))
+            ticks = np.concatenate([[1], ticks[ticks > 1]])
         elif ratio_cut_perf >= 2:
             max_power = int(np.floor(ratio_cut_perf))
             ticks = np.arange(1, max_power + 1)
@@ -678,10 +690,7 @@ def data_ticks(ratio_cut_data, is_semilogx):
             tick_labels = ['0']
     else:
         if ratio_cut_data >= 5:
-            max_power = int(np.floor(ratio_cut_data))
-            ticks = np.linspace(0, max_power, 5)
-            ticks[1:-1] = np.round(ticks[1:-1])
-            ticks = np.unique(ticks)
+            ticks = _round_ticks(np.floor(ratio_cut_data))
         elif ratio_cut_data >= 1:
             max_power = int(np.floor(ratio_cut_data))
             ticks = np.arange(0, max_power + 1)
@@ -1207,6 +1216,13 @@ def draw_fun_maxcv_merit_hist(ax, y, solver_names, is_cum, problem_n, y_shift, n
         positive = shown[shown > 0]
         if positive.size:
             log_low, log_high = np.log10(np.min(positive)), np.log10(np.max(positive))
+            means = np.concatenate([np.asarray(values) for values in y_values_m if len(values)])
+            means = means[means > 0]
+            if means.size:
+                # The panel shows the curves; an error band may leave it below. When the values are
+                # shifted, the lowest edge of the band is mapped to about machine epsilon: an axis
+                # that reached it had 16 decades, with all the curves in the uppermost ones.
+                log_low = max(log_low, np.log10(np.min(means)) - 1.0)
             margin = max(0.05 * (log_high - log_low), 0.05)
             # Explicit finite limits prevent autoscale's silent [1, 10]
             # fallback. Do not floor valid tiny values in the displayed data.
